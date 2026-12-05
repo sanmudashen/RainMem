@@ -1,0 +1,108 @@
+# RainMem
+
+Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **RainDock** 的液态玻璃（Liquid Glass）Win11 皮肤 1:1 复刻。
+
+![主菜单](docs/menu.png)
+
+![子菜单](docs/submenu.png)
+
+- 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 352 KB，无需运行库）
+- 技术栈：C++20 / MSVC / CMake + Ninja / WinRT Composition（DesktopWindowTarget）+ Direct2D / DirectWrite
+
+## 用起来
+
+双击 exe 后常驻托盘。托盘图标是一圈从 12 点顺时针的弧形进度，**弧长 = 物理内存占用百分比**，**颜色 = 三档阈值**：<75% 蓝 `#0A84FF`、75–88% 琥珀 `#FF9500`、≥88% 红 `#FF3B30`。图标每跨 5% 才重绘一次，鼠标停上去的 tooltip 才是每秒更新的精确值。
+
+- **左键单击**：弹出菜单
+- **左键双击**：立刻执行一次完整清理
+- **右键**：弹出同一份菜单
+- **Ctrl+Alt+M**：完整清理（全局热键）
+
+菜单自下而上压在光标上方展开，逐项含义：
+
+| 项 | 说明 |
+| --- | --- |
+| 物理内存 3.5dip 进度条 | 顶部 Meter 行，显示百分比与 已用/总量 GB，颜色与托盘图标同阈值 |
+| 清理物理内存 | 全部四项（工作集 + 修改页 + 备用列表 + 文件缓存） |
+| 清理工作集 | `MemoryEmptyWorkingSets`，把进程工作集里的闲置页换出 |
+| 清理系统缓存 | `SetSystemFileCacheSize` 收缩系统文件缓存 |
+| 清空备用列表 | `MemoryPurgeStandbyList` + `MemoryPurgeLowPriorityStandbyList` |
+| 自动清理 ▸ | 关闭 / 每 5 / 15 / 30 / 60 分钟 / 超过 80% 时 |
+| 开机自启 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| 以管理员身份重启 | UAC 提权重启（清空备用列表需要它） |
+| 内存详情 | 打开配置目录 |
+| 退出 RainMem | 退出 |
+
+**权限与提权**（这版是真会提权的，不是嘴上说说）：
+
+- 双击启动时默认自动抬权重启一次（`autoElevate`，UAC 只弹这一次）。用户在 UAC 上点「否」就降级跑，不反复弹。
+- 开机自启**不再写 HKCU Run 键**，改成计划任务 `RainMem`：登录触发 + 延迟 20 秒 + `HighestAvailable`，登录即以管理员权限启动、不弹 UAC；任务里关掉了「用电池就不启动」「3 天超时杀掉」这些默认坑，超时设为无限。
+- 非管理员状态下菜单会把做不到的项直接灰掉并标「需管理员」（清理工作集、清空备用列表、自动清理的定时项），不给假动作；自动清理也会跳过并气泡提醒一次，而不是假装清了。
+- 「以管理员身份重启」仍在（非提权时才出现），用于手动切换。
+
+非管理员态长这样，做不到的项直接灰掉并标「需管理员」：
+
+![非管理员菜单](docs/menu-no-admin.png)
+
+## 菜单为什么长这样
+
+尺寸与配色全部对齐 RainDock 的 Win11 皮肤（`src/ui/ContextMenuWindow.cpp`）：
+
+- 圆角 8dip、行高 32dip、内边距 4dip、勾选列 16dip、文字 12dip "Microsoft YaHei UI"、次级说明 11dip
+- 悬停是整行 4dip 圆角胶囊（深色白 10% / 浅色黑 7.5%），勾选打勾与子菜单箭头手绘线条
+- 玻璃：`DWMWA_USE_HOSTBACKDROPBRUSH` + `CreateHostBackdropBrush` 过一层 28dip 高斯模糊 + 1.94 饱和度（WinRT 自定义效果链），色调深色 `{20,24,34,118}` / 浅色 `{246,250,255,142}`
+- 阴影：D2D 命令列表画圆角矩形 → `CLSID_D2D1Shadow`，模糊 4.5×dpi，透明度深色 0.50 / 浅色 0.24，Y 偏移 2dpi
+- 主菜单与子菜单是**同一个窗口里的两块玻璃面板**（不是两个 HWND），所以子菜单不会抢父菜单的激活状态，也不会出现「点一下父菜单先关掉」的经典毛病
+- 子菜单展开的 300ms 内不因指针换行而关闭，避免面板变宽/贴边夹取时来回闪
+
+## 配置文件
+
+- 配置：`%APPDATA%\RainMem\config.json`
+  - `autoMode`：0=关 1=每 5 分钟 2=每 15 分钟 3=每 30 分钟 4=每 60 分钟 5=占用超阈值
+  - `threshold`：阈值百分比（50–95）
+  - `autostart`：开机自启（对应计划任务 RainMem）
+  - `autoElevate`：启动时自动提权（默认 true）
+- 日志：`%LOCALAPPDATA%\RainMem\raimmem.log`
+
+## 命令行
+
+```
+RainMem.exe                 正常启动（会自动提权）
+RainMem.exe --elevated      已提权实例，跳过再次提权与单实例互斥
+RainMem.exe --autostart     计划任务用的参数
+RainMem.exe --install-autostart / --remove-autostart
+                            提权小工：只建/删计划任务，干完退出
+RainMem.exe --selftest      提权跑一次完整清理并把每步结果写日志，用于验收权限链路
+```
+
+单实例是两层锁：提权实例占 `Local\RainMemElevatedMutex`，普通实例启动前先探这把锁，避免「提权实例 + 普通实例」两个托盘图标。
+
+## 自己构建
+
+需要 VS Build Tools（MSVC x64 + Windows SDK）与 CMake / Ninja：
+
+```powershell
+cd D:\Doubao-Temp\2026-12-05\RainMem
+.\build.ps1          # vcvars64 → cmake -G Ninja → build\Release → dist\RainMem.exe
+```
+
+源码结构：
+
+```
+src/main.cpp              单实例、OleInitialize/init_apartment、启动提升
+src/app/App.cpp           消息窗口、托盘回调、菜单构建、异步清理线程、自动清理
+src/app/Config.cpp        JSON 配置 + Run 自启
+src/app/Theme.cpp         暗/亮主题、AppsUseLightTheme/EnableTransparency 探测
+src/core/Log.cpp          按天写日志
+src/mem/MemInfo.cpp       占用采集 + NtSetSystemInformation / SetSystemFileCacheSize 清理
+src/render/*              Composition 宿主、D3D11/D2D 设备、模糊 backdrop、玻璃外壳
+src/shell/TrayIcon.cpp    4x 超采样环形图标（随占用变色）
+src/ui/MenuWindow.cpp     多面板玻璃菜单（Meter 行 / 勾选 / 子菜单 / 键盘导航）
+```
+
+## 与 Mem Reduct 的差异
+
+- 只做内存，不含 CPU/温度/页面文件；无系统服务，全部用户态
+- 清理走同一套内核接口（`SystemMemoryListInformation=80` + `SetSystemFileCacheSize`），效果一致
+- 菜单是自绘玻璃面板，不是 Win32 `TrackPopupMenu`；支持 Esc / ↑↓ / ←→ / Enter 键盘操作
+- 自启用计划任务而不是 Run 键，登录即提权；做不到的项直接灰掉，不静默失败

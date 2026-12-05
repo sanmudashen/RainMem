@@ -1,0 +1,19 @@
+# 构建产物
+build/
+build-*/
+out/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# 本地调试截图
+shot-*.png
+
+# 编辑器 / 系统
+.vs/
+.vscode/
+*.user
+Thumbs.db
+desktop.ini
