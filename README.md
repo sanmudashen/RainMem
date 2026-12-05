@@ -1,6 +1,7 @@
 # RainMem
 
 [![release](https://img.shields.io/github/v/release/sanmudashen/RainMem)](https://github.com/sanmudashen/RainMem/releases/latest)
+[![license](https://img.shields.io/github/license/sanmudashen/RainMem)](LICENSE)
 
 Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **RainDock** 的液态玻璃（Liquid Glass）Win11 皮肤 1:1 复刻。
 
@@ -86,7 +87,8 @@ RainMem.exe --selftest      提权跑一次完整清理并把每步结果写日�
 需要 VS Build Tools（MSVC x64 + Windows SDK）与 CMake / Ninja：
 
 ```powershell
-cd D:\Doubao-Temp\2026-12-05\RainMem
+git clone https://github.com/sanmudashen/RainMem.git
+cd RainMem
 .\build.ps1          # vcvars64 → cmake -G Ninja → build\Release → dist\RainMem.exe
 ```
 
@@ -95,7 +97,7 @@ cd D:\Doubao-Temp\2026-12-05\RainMem
 ```
 src/main.cpp              单实例、OleInitialize/init_apartment、启动提升
 src/app/App.cpp           消息窗口、托盘回调、菜单构建、异步清理线程、自动清理
-src/app/Config.cpp        JSON 配置 + Run 自启
+src/app/Config.cpp        JSON 配置 + 计划任务自启（XML 建任务）
 src/app/Theme.cpp         暗/亮主题、AppsUseLightTheme/EnableTransparency 探测
 src/core/Log.cpp          按天写日志
 src/mem/MemInfo.cpp       占用采集 + NtSetSystemInformation / SetSystemFileCacheSize 清理
@@ -110,3 +112,6 @@ src/ui/MenuWindow.cpp     多面板玻璃菜单（Meter 行 / 勾选 / 子菜单
 - 清理走同一套内核接口（`SystemMemoryListInformation=80` + `SetSystemFileCacheSize`），效果一致
 - 菜单是自绘玻璃面板，不是 Win32 `TrackPopupMenu`；支持 Esc / ↑↓ / ←→ / Enter 键盘操作
 - 自启用计划任务而不是 Run 键，登录即提权；做不到的项直接灰掉，不静默失败
+## License
+
+[MIT](LICENSE) © 2026 sanmudashen
