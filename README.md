@@ -1,6 +1,10 @@
 # RainMem
 
+[![release](https://img.shields.io/github/v/release/sanmudashen/RainMem)](https://github.com/sanmudashen/RainMem/releases/latest)
+
 Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **RainDock** 的液态玻璃（Liquid Glass）Win11 皮肤 1:1 复刻。
+
+**下载**：[Releases](https://github.com/sanmudashen/RainMem/releases/latest) 里的 `RainMem.exe`，单文件免安装；或直接 `git clone` 后用 `build.ps1` 自己编。
 
 ![主菜单](docs/menu.png)
 
