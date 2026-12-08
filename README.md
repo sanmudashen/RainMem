@@ -11,12 +11,22 @@ Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **R
 
 ![子菜单](docs/submenu.png)
 
-- 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 352 KB，无需运行库）
+- 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 420 KB，无需运行库）
 - 技术栈：C++20 / MSVC / CMake + Ninja / WinRT Composition（DesktopWindowTarget）+ Direct2D / DirectWrite
 
 ## 用起来
 
 双击 exe 后常驻托盘。托盘图标是一圈从 12 点顺时针的弧形进度，**弧长 = 物理内存占用百分比**，**颜色 = 三档阈值**：<75% 蓝 `#0A84FF`、75–88% 琥珀 `#FF9500`、≥88% 红 `#FF3B30`。图标每跨 5% 才重绘一次，鼠标停上去的 tooltip 才是每秒更新的精确值。
+
+程序图标（任务栏、资源管理器、以及 RainDock 菜单栏里的「后台应用」图标）是另一套：**深蓝玻璃圆角底座 + 蓝色进度环 + 顶部反光/描边**，和 RainDock 菜单栏里其他后台应用的 squircle 图标同一套视觉语言。图标由 `tools\make-icon.ps1` 生成（9 个尺寸，PNG-ICO），改完重新跑一遍再编译即可：
+
+```
+pwsh tools\make-icon.ps1 -Variant A -Out res\app.ico
+```
+
+![RainDock 菜单栏里的图标](docs/icon-in-bar.png)
+
+> RainDock 按 exe 路径缓存后台图标，换完图标要重启一次 RainDock 才会刷新。
 
 - **左键单击**：弹出菜单
 - **左键双击**：立刻执行一次完整清理
@@ -33,7 +43,7 @@ Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **R
 | 清理系统缓存 | `SetSystemFileCacheSize` 收缩系统文件缓存 |
 | 清空备用列表 | `MemoryPurgeStandbyList` + `MemoryPurgeLowPriorityStandbyList` |
 | 自动清理 ▸ | 关闭 / 每 5 / 15 / 30 / 60 分钟 / 超过 80% 时 |
-| 开机自启 | 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
+| 开机自启 | 计划任务 `RainMem`：登录触发 + 延迟 20s + HighestAvailable（登录后直接拿到管理员权限） |
 | 以管理员身份重启 | UAC 提权重启（清空备用列表需要它） |
 | 内存详情 | 打开配置目录 |
 | 退出 RainMem | 退出 |
@@ -104,6 +114,7 @@ src/mem/MemInfo.cpp       占用采集 + NtSetSystemInformation / SetSystemFileC
 src/render/*              Composition 宿主、D3D11/D2D 设备、模糊 backdrop、玻璃外壳
 src/shell/TrayIcon.cpp    4x 超采样环形图标（随占用变色）
 src/ui/MenuWindow.cpp     多面板玻璃菜单（Meter 行 / 勾选 / 子菜单 / 键盘导航）
+tools/make-icon.ps1       程序图标生成器（玻璃底座 + 进度环，A/B/C 三套备选）
 ```
 
 ## 与 Mem Reduct 的差异
