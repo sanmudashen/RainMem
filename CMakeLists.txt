@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 set(CMAKE_CXX_FLAGS_INIT "/utf-8")
-project(RainMem VERSION 1.0.5 LANGUAGES CXX RC)
+project(RainMem VERSION 1.0.6 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "RainMem 需要 MSVC 工具链（Visual Studio 2022 Build Tools）")
