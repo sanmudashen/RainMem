@@ -84,7 +84,9 @@ void Config::Load() {
         static const int kLegacyMinutes[] = {0, 5, 15, 30, 60};
         intervalMinutes = kLegacyMinutes[legacy];
     }
-    intervalMinutes = std::clamp(ReadInt(json, "intervalMinutes", intervalMinutes), 0, 1440);
+    intervalMinutes = std::clamp(ReadInt(json, "intervalMinutes", intervalMinutes), 1, 1440);
+    intervalOn = ReadBool(json, "intervalOn", intervalMinutes > 0);
+    if (legacy >= 1 && legacy <= 4) intervalOn = true;
     thresholdOn = ReadBool(json, "thresholdClean", thresholdOn);
     threshold = std::clamp(ReadInt(json, "threshold", threshold), 50, 95);
     autostart = ReadBool(json, "autostart", autostart);
@@ -97,13 +99,15 @@ void Config::Save() const {
     if (_wfopen_s(&f, AppPaths::ConfigFile().c_str(), L"wb") != 0 || !f) return;
     fprintf(f,
             "{\n"
+            "  \"intervalOn\": %s,\n"
             "  \"intervalMinutes\": %d,\n"
             "  \"thresholdClean\": %s,\n"
             "  \"threshold\": %d,\n"
             "  \"autostart\": %s,\n"
             "  \"autoElevate\": %s\n"
             "}\n",
-            intervalMinutes, thresholdOn ? "true" : "false", threshold, autostart ? "true" : "false",
+            intervalOn ? "true" : "false", intervalMinutes, thresholdOn ? "true" : "false", threshold,
+            autostart ? "true" : "false",
             autoElevate ? "true" : "false");
     fclose(f);
 }

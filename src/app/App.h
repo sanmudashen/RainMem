@@ -29,6 +29,7 @@ private:
     void ShowDetails(POINT anchor);
     void OnSelect(int id);
 
+    void OnWindowAction(int id, int value);
     void StartClean(unsigned mask, const std::wstring& tag);
     void RefreshStats(bool force);
     void CheckAutoClean();

@@ -15,7 +15,7 @@ constexpr UINT kTimerShowRequest = 5;
 constexpr int kHotkeyCleanAll = 1;
 
 constexpr wchar_t kAppName[] = L"RainMem";
-constexpr wchar_t kAppVersion[] = L"1.0.3";
+constexpr wchar_t kAppVersion[] = L"1.0.4";
 
 enum MenuId : int {
     kIdCleanAll = 100,
@@ -81,7 +81,7 @@ std::wstring FormatPercentDetail(const memx::Snapshot& s) {
 }
 
 std::wstring IntervalLabel(const Config& cfg) {
-    if (cfg.intervalMinutes <= 0) return L"关闭";
+    if (!cfg.intervalOn || cfg.intervalMinutes <= 0) return L"关闭";
     if (cfg.intervalMinutes % 60 == 0) return L"每 " + std::to_wstring(cfg.intervalMinutes / 60) + L" 小时";
     return L"每 " + std::to_wstring(cfg.intervalMinutes) + L" 分钟";
 }
@@ -141,7 +141,7 @@ int App::Run(HINSTANCE hInst, bool showWindow) {
     m_host.Initialize(nullptr, m_gfx);
     m_menu.Initialize(hInst, m_host, m_gfx);
     m_window.Initialize(hInst, m_host, m_gfx);
-    m_window.SetActionCallback([this](int id) { OnSelect(id); });
+    m_window.SetActionCallback([this](int id, int value) { OnWindowAction(id, value); });
 
     if (!m_tray.Create(m_hwnd, 1, kTrayCallback)) return 1;
 
@@ -212,7 +212,7 @@ void App::BuildMainMenu(std::vector<MenuItem>& items) {
 
     MenuItem intervalItem = MakeItem(kIdIntervalBase, L"定时清理",
                                      IntervalLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true,
-                                     m_cfg.intervalMinutes > 0);
+                                     m_cfg.intervalOn);
     intervalItem.submenu = true;
     items.push_back(intervalItem);
 
@@ -261,7 +261,8 @@ bool App::BuildSubmenu(int id, std::vector<MenuItem>& out) {
             // 没有管理员权限时定时清理只做得到一半，干脆不给选，别让人以为管用了
             const bool ok = admin || i == 0;
             out.push_back(MakeItem(kIdIntervalBase + i, kLabels[i], ok ? L"" : L"需管理员", ok,
-                                   m_cfg.intervalMinutes == kIntervalMinutes[i]));
+                                   i == 0 ? !m_cfg.intervalOn
+                                          : (m_cfg.intervalOn && m_cfg.intervalMinutes == kIntervalMinutes[i])));
         }
         return true;
     }
@@ -295,11 +296,41 @@ void App::ShowDetails(POINT anchor) {
                 [this](int id) { OnSelect(id); }, nullptr);
 }
 
+void App::OnWindowAction(int id, int value) {
+    switch (id) {
+        case kWinToggleInterval:
+            m_cfg.intervalOn = value != 0;
+            LOG(L"主界面：定时清理 %s", m_cfg.intervalOn ? L"开" : L"关");
+            break;
+        case kWinToggleThreshold:
+            m_cfg.thresholdOn = value != 0;
+            LOG(L"主界面：阈值清理 %s", m_cfg.thresholdOn ? L"开" : L"关");
+            break;
+        case kWinSetInterval:
+            m_cfg.intervalOn = true;
+            m_cfg.intervalMinutes = value < 1 ? 1 : (value > 1440 ? 1440 : value);
+            LOG(L"主界面：定时清理 %d 分钟", m_cfg.intervalMinutes);
+            break;
+        case kWinSetThreshold:
+            m_cfg.thresholdOn = true;
+            m_cfg.threshold = value < 50 ? 50 : (value > 95 ? 95 : value);
+            LOG(L"主界面：阈值清理 %d%%", m_cfg.threshold);
+            break;
+        default:
+            OnSelect(id);
+            return;
+    }
+    m_cfg.Save();
+    RefreshWindow();
+}
+
 void App::OnSelect(int id) {
     if (id >= kIdIntervalBase && id <= kIdIntervalBase + 5) {
-        m_cfg.intervalMinutes = kIntervalMinutes[id - kIdIntervalBase];
+        const int index = id - kIdIntervalBase;
+        m_cfg.intervalOn = index != 0;
+        if (index != 0) m_cfg.intervalMinutes = kIntervalMinutes[index];
         m_cfg.Save();
-        LOG(L"定时清理 -> %d 分钟", m_cfg.intervalMinutes);
+        LOG(L"定时清理 -> %d（%d 分钟）", m_cfg.intervalOn ? 1 : 0, m_cfg.intervalMinutes);
         RefreshWindow();
         return;
     }
@@ -329,21 +360,7 @@ void App::OnSelect(int id) {
             StartClean(memx::kStandby, L"备用列表");
             RefreshWindow();
             break;
-        case kWinCycleAuto:
-            m_cfg.intervalMinutes = kIntervalMinutes[(IndexOfInterval(m_cfg.intervalMinutes) + 1) % 6];
-            m_cfg.Save();
-            LOG(L"定时清理 -> %d 分钟", m_cfg.intervalMinutes);
-            RefreshWindow();
-            break;
-        case kWinCycleThreshold: {
-            const int next = (IndexOfThreshold(m_cfg) + 1) % 6;
-            m_cfg.thresholdOn = next != 0;
-            if (next != 0) m_cfg.threshold = kThresholdPercents[next];
-            m_cfg.Save();
-            LOG(L"阈值清理 -> %d，阈值 %d%%", m_cfg.thresholdOn ? 1 : 0, m_cfg.threshold);
-            RefreshWindow();
-            break;
-        }
+
         case kWinToggleAutostart:
             ToggleAutostart();
             RefreshWindow();
@@ -430,6 +447,7 @@ MainState App::BuildMainState() const {
     st.totalGB = m_snap.TotalGB();
     st.standby = m_snap.standby;
     st.cache = m_snap.systemCache;
+    st.intervalOn = m_cfg.intervalOn;
     st.intervalMinutes = m_cfg.intervalMinutes;
     st.thresholdOn = m_cfg.thresholdOn;
     st.threshold = m_cfg.threshold;
@@ -499,7 +517,7 @@ void App::CheckAutoClean() {
     const unsigned long long now = GetTickCount64();
     if (!memx::IsElevated()) {
         // 普通权限下自动清理只能清一半，还会把「释放了多少」报成假数，干脆不做，只提醒一次
-        if ((m_cfg.intervalMinutes > 0 || m_cfg.thresholdOn) && !m_adminWarned) {
+        if ((m_cfg.intervalOn || m_cfg.thresholdOn) && !m_adminWarned) {
             m_adminWarned = true;
             LOG(L"自动清理已配置但当前无管理员权限，跳过");
             m_tray.ShowBalloon(L"RainMem", L"自动清理需要管理员权限，右键「以管理员身份重启」", NIIF_WARNING);
@@ -508,7 +526,7 @@ void App::CheckAutoClean() {
     }
 
     // 维度一：定时。StartClean 会把 m_lastAutoTick 重置成现在，所以这是「距上次清理多久」而不是「距上次检查多久」
-    if (m_cfg.intervalMinutes > 0) {
+    if (m_cfg.intervalOn) {
         if (m_lastAutoTick == 0) m_lastAutoTick = now;
         const unsigned long long interval = static_cast<unsigned long long>(m_cfg.intervalMinutes) * 60000ull;
         if (now - m_lastAutoTick >= interval) {

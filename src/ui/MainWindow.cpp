@@ -31,6 +31,25 @@ constexpr float kRowStep = 48.0f;
 constexpr float kRowH = 44.0f;
 constexpr float kFooterTop = 522.0f;
 
+// 设置行的控件位置：右边一个开关，开关左边一个步进器
+constexpr float kRowL = kPad - 8.0f;
+constexpr float kRowR = kW - kPad + 8.0f;
+constexpr float kToggleW = 38.0f;
+constexpr float kToggleH = 22.0f;
+constexpr float kStepW = 124.0f;
+constexpr float kStepH = 24.0f;
+constexpr float kStepZone = 26.0f;   // 步进器左右两个加减热区宽度
+constexpr float kCtrlGap = 12.0f;
+constexpr float kCtrlInset = 14.0f;
+
+// 步进器三个热区（只在窗口内部用，不往 App 传）
+constexpr int kIntervalMinus = 510;
+constexpr int kIntervalValue = 511;
+constexpr int kIntervalPlus = 512;
+constexpr int kThresholdMinus = 520;
+constexpr int kThresholdValue = 521;
+constexpr int kThresholdPlus = 522;
+
 constexpr int kIdClose = 900;
 constexpr int kIdMinimize = 901;
 
@@ -63,16 +82,7 @@ std::wstring FormatBytes(unsigned long long bytes) {
     return buffer;
 }
 
-std::wstring IntervalText(const MainState& s) {
-    if (s.intervalMinutes <= 0) return L"关闭";
-    if (s.intervalMinutes % 60 == 0) return L"每 " + std::to_wstring(s.intervalMinutes / 60) + L" 小时";
-    return L"每 " + std::to_wstring(s.intervalMinutes) + L" 分钟";
-}
 
-std::wstring ThresholdText(const MainState& s) {
-    if (!s.thresholdOn) return L"关闭";
-    return L"占用 ≥ " + std::to_wstring(s.threshold) + L"%";
-}
 
 float ScaleForCaret(POINT pt) {
     HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -222,10 +232,30 @@ void MainWindow::Layout() {
                           (kChipTop + kChipH) * s});
     }
 
-    static const int kRowIds[4] = {kWinCycleAuto, kWinCycleThreshold, kWinToggleAutostart, kWinElevate};
+    static const int kRowIds[4] = {kWinToggleInterval, kWinToggleThreshold, kWinToggleAutostart, kWinElevate};
     for (int i = 0; i < 4; ++i) {
         const float y0 = kRowTop + i * kRowStep;
-        m_hits.push_back({kRowIds[i], (kPad - 8.0f) * s, y0 * s, (kW - kPad + 8.0f) * s, (y0 + kRowH) * s});
+        if (i >= 2) {
+            // 开机自启 / 权限：整行可点
+            m_hits.push_back({kRowIds[i], kRowL * s, y0 * s, kRowR * s, (y0 + kRowH) * s});
+            continue;
+        }
+        const float cy = y0 + kRowH * 0.5f;
+        const float toggleRight = kRowR - kCtrlInset;
+        const float toggleLeft = toggleRight - kToggleW;
+        m_hits.push_back({kRowIds[i], toggleLeft * s, (cy - kToggleH * 0.5f) * s, toggleRight * s,
+                          (cy + kToggleH * 0.5f) * s});
+
+        const float stepRight = toggleLeft - kCtrlGap;
+        const float stepLeft = stepRight - kStepW;
+        const float stepTop = cy - kStepH * 0.5f;
+        const float stepBottom = cy + kStepH * 0.5f;
+        const int minus = i == 0 ? kIntervalMinus : kThresholdMinus;
+        const int value = i == 0 ? kIntervalValue : kThresholdValue;
+        const int plus = i == 0 ? kIntervalPlus : kThresholdPlus;
+        m_hits.push_back({minus, stepLeft * s, stepTop * s, (stepLeft + kStepZone) * s, stepBottom * s});
+        m_hits.push_back({value, (stepLeft + kStepZone) * s, stepTop * s, (stepRight - kStepZone) * s, stepBottom * s});
+        m_hits.push_back({plus, (stepRight - kStepZone) * s, stepTop * s, stepRight * s, stepBottom * s});
     }
 }
 
@@ -592,40 +622,88 @@ void MainWindow::RedrawContent() {
                  D2D1::ColorF(1, 1, 1, 0.96f));
         };
 
+        // 步进器：左减 / 中间数值（可点进去直接敲键盘）/ 右加
+        auto stepper = [&](float y0, int value, const std::wstring& unit, bool enabled, int idMinus, int idValue,
+                           int idPlus) {
+            const float cy = y0 + kRowH * 0.5f;
+            const float stepRight = kRowR - kCtrlInset - kToggleW - kCtrlGap;
+            const float stepLeft = stepRight - kStepW;
+            const D2D1_RECT_F rc = D2D1::RectF(stepLeft * s, (cy - kStepH * 0.5f) * s, stepRight * s,
+                                               (cy + kStepH * 0.5f) * s);
+            const float rad = kStepH * 0.5f * s;
+            const float zone = kStepZone * s;
+            fill(rc, rad, dark ? D2D1::ColorF(1, 1, 1, enabled ? 0.075f : 0.035f)
+                               : D2D1::ColorF(0, 0, 0, enabled ? 0.05f : 0.025f));
+            stroke(rc, rad, cardEdge, std::max(1.0f, 1.0f * s));
+            if (enabled && m_hover == idMinus) {
+                fill(D2D1::RectF(rc.left, rc.top, rc.left + zone, rc.bottom), rad, hoverFill);
+            }
+            if (enabled && m_hover == idPlus) {
+                fill(D2D1::RectF(rc.right - zone, rc.top, rc.right, rc.bottom), rad, hoverFill);
+            }
+
+            winrt::com_ptr<ID2D1SolidColorBrush> gb;
+            ctx->CreateSolidColorBrush(WithAlpha(textColor, enabled ? 0.72f : 0.26f), gb.put());
+            const float cyPx = (rc.top + rc.bottom) * 0.5f;
+            const float half = 4.5f * s;
+            const float penW = std::max(1.0f, 1.4f * s);
+            const float lx = rc.left + zone * 0.5f;
+            const float rx = rc.right - zone * 0.5f;
+            ctx->DrawLine(D2D1::Point2F(lx - half, cyPx), D2D1::Point2F(lx + half, cyPx), gb.get(), penW);
+            ctx->DrawLine(D2D1::Point2F(rx - half, cyPx), D2D1::Point2F(rx + half, cyPx), gb.get(), penW);
+            ctx->DrawLine(D2D1::Point2F(rx, cyPx - half), D2D1::Point2F(rx, cyPx + half), gb.get(), penW);
+
+            const bool editing = m_editId == idValue;
+            const std::wstring shown = editing ? (m_editText + L"|") : (std::to_wstring(value) + unit);
+            text(shown, m_value.get(), D2D1::RectF(rc.left + zone, rc.top, rc.right - zone, rc.bottom),
+                 WithAlpha(textColor, !enabled ? 0.32f : (editing ? 1.0f : 0.85f)), DWRITE_TEXT_ALIGNMENT_CENTER);
+        };
+
         // 定时清理
         {
             const float y0 = kRowTop;
-            const D2D1_RECT_F rc = rowBg(kWinCycleAuto, y0);
-            text(L"定时清理", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
-                 WithAlpha(textColor, 0.92f));
-            std::wstring value = IntervalText(st);
-            if (!st.admin && st.intervalMinutes > 0) value += L" · 需管理员";
-            text(value, m_value.get(), D2D1::RectF(rc.left, rc.top, rc.right - 14.0f * s, rc.bottom),
-                 WithAlpha(textColor, 0.55f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+            const float cy = y0 + kRowH * 0.5f;
+            const float toggleRight = kRowR - kCtrlInset;
+            const float toggleLeft = toggleRight - kToggleW;
+            const D2D1_RECT_F toggleRc = D2D1::RectF(toggleLeft * s, (cy - kToggleH * 0.5f) * s, toggleRight * s,
+                                                     (cy + kToggleH * 0.5f) * s);
+            text(L"定时清理", m_body.get(),
+                 D2D1::RectF((kRowL + 14.0f) * s, y0 * s, (toggleLeft - 140.0f) * s, (y0 + kRowH) * s),
+                 WithAlpha(textColor, st.intervalOn ? 0.92f : 0.55f));
+            stepper(y0, st.intervalMinutes, L" 分钟", st.intervalOn, kIntervalMinus, kIntervalValue, kIntervalPlus);
+            toggle(toggleRc, st.intervalOn);
         }
 
         // 阈值清理
         {
             const float y0 = kRowTop + kRowStep;
-            const D2D1_RECT_F rc = rowBg(kWinCycleThreshold, y0);
-            text(L"阈值清理", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
-                 WithAlpha(textColor, 0.92f));
-            std::wstring value = ThresholdText(st);
-            if (!st.admin && st.thresholdOn) value += L" · 需管理员";
-            text(value, m_value.get(), D2D1::RectF(rc.left, rc.top, rc.right - 14.0f * s, rc.bottom),
-                 WithAlpha(textColor, 0.55f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+            const float cy = y0 + kRowH * 0.5f;
+            const float toggleRight = kRowR - kCtrlInset;
+            const float toggleLeft = toggleRight - kToggleW;
+            const D2D1_RECT_F toggleRc = D2D1::RectF(toggleLeft * s, (cy - kToggleH * 0.5f) * s, toggleRight * s,
+                                                     (cy + kToggleH * 0.5f) * s);
+            text(L"阈值清理", m_body.get(),
+                 D2D1::RectF((kRowL + 14.0f) * s, y0 * s, (toggleLeft - 140.0f) * s, (y0 + kRowH) * s),
+                 WithAlpha(textColor, st.thresholdOn ? 0.92f : 0.55f));
+            stepper(y0, st.threshold, L"%", st.thresholdOn, kThresholdMinus, kThresholdValue, kThresholdPlus);
+            toggle(toggleRc, st.thresholdOn);
         }
 
         // 开机自启
         {
             const float y0 = kRowTop + kRowStep * 2.0f;
             const D2D1_RECT_F rc = rowBg(kWinToggleAutostart, y0);
+            const float cy = y0 + kRowH * 0.5f;
+            const float toggleRight = kRowR - kCtrlInset;
+            const float toggleLeft = toggleRight - kToggleW;
             text(L"开机自启", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
                  WithAlpha(textColor, 0.92f));
             text(L"登录即以管理员权限启动", m_small.get(),
-                 D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 60.0f * s, rc.bottom),
+                 D2D1::RectF(rc.left + 14.0f * s, rc.top, (toggleLeft - kCtrlGap) * s, rc.bottom),
                  WithAlpha(textColor, 0.35f), DWRITE_TEXT_ALIGNMENT_TRAILING);
-            toggle(rc, st.autostart);
+            toggle(D2D1::RectF(toggleLeft * s, (cy - kToggleH * 0.5f) * s, toggleRight * s,
+                               (cy + kToggleH * 0.5f) * s),
+                   st.autostart);
         }
 
         // 权限
@@ -667,6 +745,68 @@ void MainWindow::RedrawContent() {
                  WithAlpha(textColor, 0.28f), DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
     });
+}
+
+int MainWindow::ValueFor(int id) const {
+    if (id == kIntervalValue) return m_state.intervalMinutes;
+    if (id == kThresholdValue) return m_state.threshold;
+    return 0;
+}
+
+void MainWindow::StepValue(int id, int delta) {
+    if (id == kIntervalValue) {
+        const int next = std::clamp(m_state.intervalMinutes + delta, 1, 1440);
+        m_state.intervalMinutes = next;
+        m_state.intervalOn = true;
+        if (m_onAction) m_onAction(kWinSetInterval, next);
+    } else if (id == kThresholdValue) {
+        const int next = std::clamp(m_state.threshold + delta, 50, 95);
+        m_state.threshold = next;
+        m_state.thresholdOn = true;
+        if (m_onAction) m_onAction(kWinSetThreshold, next);
+    }
+    RedrawContent();
+}
+
+void MainWindow::BeginEdit(int id) {
+    if (id != kIntervalValue && id != kThresholdValue) return;
+    m_editId = id;
+    m_editText = std::to_wstring(ValueFor(id));
+    m_editFresh = true;
+    RedrawContent();
+}
+
+void MainWindow::CommitEdit() {
+    if (m_editId == 0) return;
+    const int id = m_editId;
+    const std::wstring typed = m_editText;
+    m_editId = 0;
+    m_editText.clear();
+    m_editFresh = true;
+
+    if (!typed.empty()) {
+        const int value = _wtoi(typed.c_str());
+        if (id == kIntervalValue) {
+            const int next = std::clamp(value, 1, 1440);
+            m_state.intervalMinutes = next;
+            m_state.intervalOn = true;
+            if (m_onAction) m_onAction(kWinSetInterval, next);
+        } else {
+            const int next = std::clamp(value, 50, 95);
+            m_state.threshold = next;
+            m_state.thresholdOn = true;
+            if (m_onAction) m_onAction(kWinSetThreshold, next);
+        }
+    }
+    RedrawContent();
+}
+
+void MainWindow::CancelEdit() {
+    if (m_editId == 0) return;
+    m_editId = 0;
+    m_editText.clear();
+    m_editFresh = true;
+    RedrawContent();
 }
 
 int MainWindow::HitAt(float xDip, float yDip) const {
@@ -733,6 +873,8 @@ void MainWindow::Hide() {
     m_visible = false;
     m_hover = 0;
     m_pressed = 0;
+    m_editId = 0;
+    m_editText.clear();
     ShowWindow(m_hwnd, SW_HIDE);
     LOG(L"主界面关闭");
 }
@@ -742,7 +884,8 @@ void MainWindow::SetTheme(const Theme& theme) { m_theme = theme; }
 void MainWindow::Sync(const MainState& state) {
     const bool changed = state.percent != m_state.percent || state.usedGB != m_state.usedGB ||
                          state.totalGB != m_state.totalGB || state.standby != m_state.standby ||
-                         state.cache != m_state.cache || state.intervalMinutes != m_state.intervalMinutes ||
+                         state.cache != m_state.cache || state.intervalOn != m_state.intervalOn ||
+                         state.intervalMinutes != m_state.intervalMinutes ||
                          state.thresholdOn != m_state.thresholdOn ||
                          state.threshold != m_state.threshold || state.autostart != m_state.autostart ||
                          state.admin != m_state.admin || state.busy != m_state.busy ||
@@ -829,19 +972,87 @@ LRESULT MainWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             if (id == kIdClose || id == kIdMinimize) {
+                CancelEdit();
                 Hide();
                 return 0;
             }
-            if (m_onAction) m_onAction(id);
+            if (m_editId != 0 && id != m_editId) CommitEdit();
+            if (id == kIntervalMinus) {
+                StepValue(kIntervalValue, -5);
+                return 0;
+            }
+            if (id == kIntervalPlus) {
+                StepValue(kIntervalValue, 5);
+                return 0;
+            }
+            if (id == kThresholdMinus) {
+                StepValue(kThresholdValue, -5);
+                return 0;
+            }
+            if (id == kThresholdPlus) {
+                StepValue(kThresholdValue, 5);
+                return 0;
+            }
+            if (id == kIntervalValue || id == kThresholdValue) {
+                BeginEdit(id);
+                return 0;
+            }
+            if (id == kWinToggleInterval) {
+                if (m_onAction) m_onAction(kWinToggleInterval, m_state.intervalOn ? 0 : 1);
+                return 0;
+            }
+            if (id == kWinToggleThreshold) {
+                if (m_onAction) m_onAction(kWinToggleThreshold, m_state.thresholdOn ? 0 : 1);
+                return 0;
+            }
+            if (m_onAction) m_onAction(id, 0);
+            return 0;
+        }
+
+        case WM_CHAR: {
+            if (m_editId == 0) break;
+            const wchar_t ch = static_cast<wchar_t>(wParam);
+            if (ch >= L'0' && ch <= L'9') {
+                if (m_editFresh) {
+                    m_editText.clear();
+                    m_editFresh = false;
+                }
+                if (m_editText.size() < 4) m_editText.push_back(ch);
+                RedrawContent();
+            } else if (ch == 8) {  // 退格
+                if (m_editFresh) {
+                    m_editText.clear();
+                    m_editFresh = false;
+                } else if (!m_editText.empty()) {
+                    m_editText.pop_back();
+                }
+                RedrawContent();
+            } else if (ch == 13) {
+                CommitEdit();
+            } else if (ch == 27) {
+                CancelEdit();
+            }
             return 0;
         }
 
         case WM_KEYDOWN:
             if (wParam == VK_ESCAPE) {
+                if (m_editId != 0) {
+                    CancelEdit();
+                    return 0;
+                }
                 Hide();
                 return 0;
             }
+            if (wParam == VK_RETURN && m_editId != 0) {
+                CommitEdit();
+                return 0;
+            }
             break;
+
+        case WM_KILLFOCUS:
+            if (m_editId != 0) CommitEdit();
+            return 0;
 
         case WM_CLOSE:
             Hide();

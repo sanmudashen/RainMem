@@ -7,8 +7,9 @@
 struct Config {
     // 自动清理两个维度，各管各的，可以同时开：
     // intervalMinutes = 0 表示不定时；thresholdOn = 占用超过 threshold 时清
-    int intervalMinutes = 0;
-    bool thresholdOn = false;
+    bool intervalOn = false;     // 定时清理开关
+    int intervalMinutes = 15;    // 定时清理间隔（分钟）
+    bool thresholdOn = false;    // 占用阈值清理开关
     int threshold = 80;
     bool autostart = true;
     // 手动启动时自动抬权重启一次（UAC 一次），否则清理只能做一半

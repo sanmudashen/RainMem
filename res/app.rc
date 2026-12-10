@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Rain"
             VALUE "FileDescription", "RainMem 内存清理"
-            VALUE "FileVersion", "1.0.3.0"
+            VALUE "FileVersion", "1.0.4.0"
             VALUE "InternalName", "RainMem"
             VALUE "OriginalFilename", "RainMem.exe"
             VALUE "ProductName", "RainMem"
-            VALUE "ProductVersion", "1.0.3.0"
+            VALUE "ProductVersion", "1.0.4.0"
         END
     END
     BLOCK "VarFileInfo"

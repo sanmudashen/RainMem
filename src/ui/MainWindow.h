@@ -18,9 +18,12 @@ enum MainAction : int {
     kWinCleanWorkingSet = 501,
     kWinCleanFileCache = 502,
     kWinCleanStandby = 503,
-    kWinCycleAuto = 504,       // 定时清理：循环切换间隔
-    kWinCycleThreshold = 507,  // 阈值清理：循环切换阈值
-    
+    kWinToggleInterval = 504,   // 定时清理开关
+    kWinToggleThreshold = 507,  // 阈值清理开关
+
+    kWinSetInterval = 530,   // value = 新的定时分钟数
+    kWinSetThreshold = 531,  // value = 新的阈值百分比
+
     kWinToggleAutostart = 505,
     kWinElevate = 506,
 };
@@ -31,7 +34,8 @@ struct MainState {
     double totalGB = 0.0;
     unsigned long long standby = 0;
     unsigned long long cache = 0;
-    int intervalMinutes = 0;  // 0 = 不定时
+    bool intervalOn = false;
+    int intervalMinutes = 15;
     bool thresholdOn = false;
     int threshold = 80;
     bool autostart = false;
@@ -43,7 +47,8 @@ struct MainState {
 
 class MainWindow {
 public:
-    using ActionCallback = std::function<void(int)>;
+    // 动作回给 App：id 是按钮 / 开关，value 只对 kWinSetInterval、kWinSetThreshold 有意义
+    using ActionCallback = std::function<void(int, int)>;
 
     MainWindow() = default;
     MainWindow(const MainWindow&) = delete;
@@ -76,6 +81,11 @@ private:
     void RedrawContent();
     int HitAt(float xDip, float yDip) const;
     void UpdateHover(float xDip, float yDip);
+    void BeginEdit(int id);
+    void CommitEdit();
+    void CancelEdit();
+    void StepValue(int id, int delta);
+    int ValueFor(int id) const;
     void ApplySize();
 
     HINSTANCE m_hInst = nullptr;
@@ -114,6 +124,9 @@ private:
     bool m_visible = false;
     int m_hover = 0;
     int m_pressed = 0;
+    int m_editId = 0;               // 正在输入的步进器（0 = 没在输入）
+    std::wstring m_editText;
+    bool m_editFresh = true;        // 刚点进来，第一个数字直接替换原值
     std::vector<Hit> m_hits;
     ActionCallback m_onAction;
 };
