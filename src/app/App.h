@@ -6,11 +6,12 @@
 #include "render/CompositionHost.h"
 #include "render/GraphicsDevice.h"
 #include "shell/TrayIcon.h"
+#include "ui/MainWindow.h"
 #include "ui/MenuWindow.h"
 
 class App {
 public:
-    int Run(HINSTANCE hInst);
+    int Run(HINSTANCE hInst, bool showWindow = false);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -20,6 +21,11 @@ private:
     void BuildDetailMenu(std::vector<MenuItem>& items);
     bool BuildSubmenu(int id, std::vector<MenuItem>& out);
     void ShowMenu(POINT anchor);
+    void OpenMainWindow();
+    MainState BuildMainState() const;
+    void ToggleAutostart();
+    void RunElevated();
+    void RefreshWindow();
     void ShowDetails(POINT anchor);
     void OnSelect(int id);
 
@@ -34,10 +40,12 @@ private:
     GraphicsDevice m_gfx;
     CompositionHost m_host;
     MenuWindow m_menu;
+    MainWindow m_window;
     TrayIcon m_tray;
     Config m_cfg;
     memx::Snapshot m_snap;
     std::wstring m_lastTip;
+    std::wstring m_lastCleanText;
     bool m_cleanBusy = false;
     bool m_hotkeyOk = false;
     bool m_autostartOn = false;

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 set(CMAKE_CXX_FLAGS_INIT "/utf-8")
-project(RainMem VERSION 1.0.1 LANGUAGES CXX RC)
+project(RainMem VERSION 1.0.2 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "RainMem 需要 MSVC 工具链（Visual Studio 2022 Build Tools）")
@@ -22,7 +22,8 @@ set(RAINMEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/render/CompositionHost.cpp
     ${CMAKE_SOURCE_DIR}/src/render/GraphicsDevice.cpp
     ${CMAKE_SOURCE_DIR}/src/shell/TrayIcon.cpp
-    ${CMAKE_SOURCE_DIR}/src/ui/MenuWindow.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/MainWindow.cpp
+  ${CMAKE_SOURCE_DIR}/src/ui/MenuWindow.cpp
 )
 
 add_executable(RainMem WIN32

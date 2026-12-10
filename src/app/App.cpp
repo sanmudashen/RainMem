@@ -11,10 +11,11 @@ constexpr UINT kTimerStats = 1;
 constexpr UINT kTimerAuto = 2;
 constexpr UINT kTimerSingleClick = 3;
 constexpr UINT kTimerVerifyAutostart = 4;
+constexpr UINT kTimerShowRequest = 5;
 constexpr int kHotkeyCleanAll = 1;
 
 constexpr wchar_t kAppName[] = L"RainMem";
-constexpr wchar_t kAppVersion[] = L"1.0.0";
+constexpr wchar_t kAppVersion[] = L"1.0.2";
 
 enum MenuId : int {
     kIdCleanAll = 100,
@@ -25,6 +26,8 @@ enum MenuId : int {
     kIdAutoBase = 200,  // 200 + autoMode
     kIdAutostart = 220,
     kIdRunAsAdmin = 221,
+
+    kIdOpenWindow = 400,
 
     kIdDetails = 300,
     kIdExit = 301,
@@ -91,7 +94,7 @@ MenuItem MakeItem(int id, std::wstring label, std::wstring detail = L"", bool en
 
 }  // namespace
 
-int App::Run(HINSTANCE hInst) {
+int App::Run(HINSTANCE hInst, bool showWindow) {
     m_hInst = hInst;
     Log::Init();
     LOG(L"RainMem %s 启动", kAppVersion);
@@ -117,6 +120,8 @@ int App::Run(HINSTANCE hInst) {
     m_gfx.Create();
     m_host.Initialize(nullptr, m_gfx);
     m_menu.Initialize(hInst, m_host, m_gfx);
+    m_window.Initialize(hInst, m_host, m_gfx);
+    m_window.SetActionCallback([this](int id) { OnSelect(id); });
 
     if (!m_tray.Create(m_hwnd, 1, kTrayCallback)) return 1;
 
@@ -125,6 +130,11 @@ int App::Run(HINSTANCE hInst) {
 
     SetTimer(m_hwnd, kTimerStats, 1000, nullptr);
     SetTimer(m_hwnd, kTimerAuto, 30000, nullptr);
+    SetTimer(m_hwnd, kTimerShowRequest, 600, nullptr);
+    DeleteFileW((AppPaths::Dir() + L"\\show.request").c_str());  // 上回没消费掉的旧请求直接丢掉
+
+    // 快捷方式带 --window 启动时直接把主界面拉出来，托盘也照常驻留
+    if (showWindow) OpenMainWindow();
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -134,6 +144,7 @@ int App::Run(HINSTANCE hInst) {
 
     KillTimer(m_hwnd, kTimerStats);
     KillTimer(m_hwnd, kTimerAuto);
+    KillTimer(m_hwnd, kTimerShowRequest);
     if (m_hotkeyOk) UnregisterHotKey(m_hwnd, kHotkeyCleanAll);
     m_tray.Destroy();
     LOG(L"RainMem 退出");
@@ -165,6 +176,9 @@ void App::ApplyConfig() {
 void App::BuildMainMenu(std::vector<MenuItem>& items) {
     items.clear();
     items.push_back(MenuItem::Meter(L"物理内存", FormatPercentDetail(m_snap), m_snap.percent / 100.0f));
+    items.push_back(MenuItem::Separator());
+
+    items.push_back(MakeItem(kIdOpenWindow, L"打开主界面", L"双击托盘", true));
     items.push_back(MenuItem::Separator());
 
     const bool admin = memx::IsElevated();
@@ -250,6 +264,34 @@ void App::OnSelect(int id) {
     }
 
     switch (id) {
+        case kIdOpenWindow:
+            OpenMainWindow();
+            break;
+        case kWinCleanWorkingSet:
+            StartClean(memx::kWorkingSets, L"工作集");
+            RefreshWindow();
+            break;
+        case kWinCleanFileCache:
+            StartClean(memx::kFileCache, L"系统缓存");
+            RefreshWindow();
+            break;
+        case kWinCleanStandby:
+            StartClean(memx::kStandby, L"备用列表");
+            RefreshWindow();
+            break;
+        case kWinCycleAuto:
+            m_cfg.autoMode = (m_cfg.autoMode + 1) % 6;
+            m_cfg.Save();
+            LOG(L"自动清理模式 -> %d", m_cfg.autoMode);
+            RefreshWindow();
+            break;
+        case kWinToggleAutostart:
+            ToggleAutostart();
+            RefreshWindow();
+            break;
+        case kWinElevate:
+            RunElevated();
+            break;
         case kIdCleanAll:
         case kIdCleanFromDetails:
             StartClean(memx::kAll, L"物理内存");
@@ -263,42 +305,13 @@ void App::OnSelect(int id) {
         case kIdCleanStandby:
             StartClean(memx::kStandby, L"备用列表");
             break;
-        case kIdAutostart: {
-            const bool want = !m_autostartOn;
-            m_cfg.autostart = want;
-            m_cfg.Save();
-            if (memx::IsElevated()) {
-                m_autostartOn = AutoStart::SetEnabled(want) && want ? true : AutoStart::IsEnabled();
-                if (!AutoStart::IsEnabled()) m_autostartOn = false;
-                m_tray.ShowBalloon(L"RainMem",
-                                   m_autostartOn ? L"开机自启已开启（登录即以管理员权限启动，不会弹 UAC）"
-                                                 : L"开机自启已关闭",
-                                   m_autostartOn == want ? NIIF_NONE : NIIF_WARNING);
-                LOG(L"开机自启 -> %d（实际 %d）", want ? 1 : 0, m_autostartOn ? 1 : 0);
-            } else {
-                // 建最高权限计划任务必须要管理员，借提权小工去写，写完这边再核对
-                const std::wstring exe = AppPaths::ExePath();
-                const wchar_t* arg = want ? L"--install-autostart" : L"--remove-autostart";
-                const HINSTANCE result = ShellExecuteW(nullptr, L"runas", exe.c_str(), arg, nullptr, SW_SHOWNORMAL);
-                const INT_PTR code = reinterpret_cast<INT_PTR>(result);
-                LOG(L"提权写自启任务 -> %lld", static_cast<long long>(code));
-                m_autostartOn = want;
-                if (code > 32) {
-                    SetTimer(m_hwnd, kTimerVerifyAutostart, 2500, nullptr);
-                }
-            }
+        case kIdAutostart:
+            ToggleAutostart();
+            RefreshWindow();
             break;
-        }
-        case kIdRunAsAdmin: {
-            const std::wstring exe = AppPaths::ExePath();
-            const HINSTANCE result = ShellExecuteW(nullptr, L"runas", exe.c_str(), L"--elevated", nullptr,
-                                                   SW_SHOWNORMAL);
-            LOG(L"提权重启 -> %p", result);
-            if (reinterpret_cast<INT_PTR>(result) > 32) {
-                DestroyWindow(m_hwnd);
-            }
+        case kIdRunAsAdmin:
+            RunElevated();
             break;
-        }
         case kIdDetails: {
             POINT pt{};
             GetCursorPos(&pt);
@@ -314,6 +327,67 @@ void App::OnSelect(int id) {
         default:
             break;
     }
+}
+
+void App::ToggleAutostart() {
+    const bool want = !m_autostartOn;
+    m_cfg.autostart = want;
+    m_cfg.Save();
+    if (memx::IsElevated()) {
+        m_autostartOn = AutoStart::SetEnabled(want) && want ? true : AutoStart::IsEnabled();
+        if (!AutoStart::IsEnabled()) m_autostartOn = false;
+        m_tray.ShowBalloon(L"RainMem",
+                           m_autostartOn ? L"开机自启已开启（登录即以管理员权限启动，不会弹 UAC）"
+                                         : L"开机自启已关闭",
+                           m_autostartOn == want ? NIIF_NONE : NIIF_WARNING);
+        LOG(L"开机自启 -> %d（实际 %d）", want ? 1 : 0, m_autostartOn ? 1 : 0);
+    } else {
+        // 建最高权限计划任务必须要管理员，借提权小工去写，写完这边再核对
+        const std::wstring exe = AppPaths::ExePath();
+        const wchar_t* arg = want ? L"--install-autostart" : L"--remove-autostart";
+        const HINSTANCE result = ShellExecuteW(nullptr, L"runas", exe.c_str(), arg, nullptr, SW_SHOWNORMAL);
+        const INT_PTR code = reinterpret_cast<INT_PTR>(result);
+        LOG(L"提权写自启任务 -> %lld", static_cast<long long>(code));
+        m_autostartOn = want;
+        if (code > 32) {
+            SetTimer(m_hwnd, kTimerVerifyAutostart, 2500, nullptr);
+        }
+    }
+}
+
+void App::RunElevated() {
+    const std::wstring exe = AppPaths::ExePath();
+    const HINSTANCE result = ShellExecuteW(nullptr, L"runas", exe.c_str(), L"--elevated", nullptr, SW_SHOWNORMAL);
+    LOG(L"提权重启 -> %p", result);
+    if (reinterpret_cast<INT_PTR>(result) > 32) {
+        DestroyWindow(m_hwnd);
+    }
+}
+
+MainState App::BuildMainState() const {
+    MainState st;
+    st.percent = m_snap.percent;
+    st.usedGB = m_snap.UsedGB();
+    st.totalGB = m_snap.TotalGB();
+    st.standby = m_snap.standby;
+    st.cache = m_snap.systemCache;
+    st.autoMode = m_cfg.autoMode;
+    st.threshold = m_cfg.threshold;
+    st.autostart = m_autostartOn;
+    st.admin = memx::IsElevated();
+    st.busy = m_cleanBusy;
+    st.lastResult = m_lastCleanText;
+    st.version = kAppVersion;
+    return st;
+}
+
+void App::RefreshWindow() { m_window.Sync(BuildMainState()); }
+
+void App::OpenMainWindow() {
+    m_menu.Hide();
+    RefreshStats(true);
+    m_window.Sync(BuildMainState());
+    m_window.ShowNearCursor();
 }
 
 void App::StartClean(unsigned mask, const std::wstring& tag) {
@@ -338,6 +412,12 @@ void App::ShowResult(bool ok, bool needAdmin, unsigned long long freed, const st
     } else {
         text = tag + L" 已清理，没有可回收的闲置内存";
     }
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    wchar_t stamp[32]{};
+    swprintf_s(stamp, L"%02u:%02u · ", st.wHour, st.wMinute);
+    m_lastCleanText = std::wstring(stamp) + text;
+
     m_tray.ShowBalloon(L"RainMem", text, ok ? NIIF_NONE : NIIF_WARNING);
 }
 
@@ -413,6 +493,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_TIMER:
             if (wParam == kTimerStats) {
                 RefreshStats(false);
+                RefreshWindow();
             } else if (wParam == kTimerAuto) {
                 CheckAutoClean();
             } else if (wParam == kTimerSingleClick) {
@@ -420,6 +501,12 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 POINT pt{};
                 GetCursorPos(&pt);
                 ShowMenu(pt);
+            } else if (wParam == kTimerShowRequest) {
+                const std::wstring path = AppPaths::Dir() + L"\\show.request";
+                if (DeleteFileW(path.c_str())) {
+                    LOG(L"收到打开主界面请求");
+                    if (!m_window.IsVisible()) OpenMainWindow();
+                }
             } else if (wParam == kTimerVerifyAutostart) {
                 KillTimer(hwnd, kTimerVerifyAutostart);
                 const bool actual = AutoStart::IsEnabled();
@@ -452,7 +539,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (event == WM_LBUTTONDBLCLK) {
                 KillTimer(hwnd, kTimerSingleClick);
-                StartClean(memx::kAll, L"托盘双击");
+                OpenMainWindow();
                 return 0;
             }
             if (event == NIN_BALLOONUSERCLICK) {
@@ -470,12 +557,14 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (!payload) return 0;
             RefreshStats(true);
             ShowResult(payload->result.ok, payload->result.needAdmin, payload->result.freedBytes, payload->tag);
+            RefreshWindow();
             LOG(L"清理完成 ok=%d 释放=%llu 字节", payload->result.ok ? 1 : 0, payload->result.freedBytes);
             return 0;
         }
 
         case WM_DESTROY:
             m_menu.Hide();
+            m_window.Hide();
             PostQuitMessage(0);
             return 0;
 

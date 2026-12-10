@@ -46,6 +46,16 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     const bool elevatedCopy = HasArg(args, L"--elevated");
     const bool installAutostart = HasArg(args, L"--install-autostart");
     const bool removeAutostart = HasArg(args, L"--remove-autostart");
+    const bool showWindow = HasArg(args, L"--window");
+
+    // 已经有实例在托盘里：留个请求文件，让那个实例自己把主界面拉出来。
+    // 走文件不走窗口消息，是因为普通权限进程给不了提权进程发消息（UIPI 直接拦）。
+    auto requestShow = [] {
+        const std::wstring path = AppPaths::Dir() + L"\\show.request";
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    };
 
     Log::Init();
 
@@ -72,17 +82,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         elevatedMutex = CreateMutexW(nullptr, TRUE, L"Local\\RainMemElevatedMutex");
         if (elevatedMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             CloseHandle(elevatedMutex);
+            if (showWindow) requestShow();
             return 0;  // 已经有一个提权实例在托盘里
         }
     } else {
         HANDLE probe = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\RainMemElevatedMutex");
         if (probe) {
             CloseHandle(probe);
+            if (showWindow) requestShow();
             return 0;  // 提权实例在跑，别再造一个普通权限的出来抢托盘
         }
         singleMutex = CreateMutexW(nullptr, TRUE, L"Local\\RainMemSingleInstanceMutex");
         if (singleMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             CloseHandle(singleMutex);
+            if (showWindow) requestShow();
             return 0;  // 已经有实例在托盘里，安静退出
         }
     }
@@ -111,7 +124,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     int code = 0;
     try {
         App app;
-        code = app.Run(hInst);
+        code = app.Run(hInst, HasArg(args, L"--window"));
     } catch (const winrt::hresult_error& e) {
         MessageBoxW(nullptr, e.message().c_str(), L"RainMem 启动失败", MB_ICONERROR | MB_OK);
         code = 1;

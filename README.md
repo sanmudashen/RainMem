@@ -7,11 +7,13 @@ Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **R
 
 **下载**：[Releases](https://github.com/sanmudashen/RainMem/releases/latest) 里的 `RainMem.exe`，单文件免安装；或直接 `git clone` 后用 `build.ps1` 自己编。
 
+![主界面](docs/main-window.png)
+
 ![主菜单](docs/menu.png)
 
 ![子菜单](docs/submenu.png)
 
-- 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 420 KB，无需运行库）
+- 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 460 KB，无需运行库）
 - 技术栈：C++20 / MSVC / CMake + Ninja / WinRT Composition（DesktopWindowTarget）+ Direct2D / DirectWrite
 
 ## 用起来
@@ -29,15 +31,27 @@ pwsh tools\make-icon.ps1 -Variant A -Out res\app.ico
 > RainDock 按 exe 路径缓存后台图标，换完图标要重启一次 RainDock 才会刷新。
 
 - **左键单击**：弹出菜单
-- **左键双击**：立刻执行一次完整清理
+- **左键双击**：打开主界面
 - **右键**：弹出同一份菜单
 - **Ctrl+Alt+M**：完整清理（全局热键）
+
+## 主界面
+
+托盘双击、菜单里的「打开主界面」、或者 `RainMem.exe --window`（已经有实例在跑时会唤出那一份，不会再起第二个）都能打开。440×520dip 的单块玻璃卡片，跟菜单同一套 `CompositionHost` + 液态玻璃外壳：
+
+- 顶部是物理内存占用（大字百分比 + 已用/总计 GB + 阈值色进度条 + 备用列表/系统缓存读数），每秒随托盘数据刷新
+- 「立即清理物理内存」主按钮，下面三枚分项胶囊：清理工作集 / 清理系统缓存 / 清空备用列表
+- 设置三行：自动清理（点一下在 关闭→5→15→30→60 分钟→超阈值 之间循环）、开机自启（开关直接改计划任务）、以管理员身份重启（已是管理员时显示只读状态）
+- 非管理员时，需要权限的两枚胶囊会带上 `*` 并变暗，所以不会点下去什么都不发生还装作清干净了
+- 头部空白处拖动窗口；`Esc`、`✕`、`–` 都只是收回托盘，进程继续在托盘里待着
+- 从主界面触发的动作一律回到 `App` 执行，主界面只负责显示状态和派发 id（500–506），清理线程、配置落盘、提权逻辑都没另起一套
 
 菜单自下而上压在光标上方展开，逐项含义：
 
 | 项 | 说明 |
 | --- | --- |
 | 物理内存 3.5dip 进度条 | 顶部 Meter 行，显示百分比与 已用/总量 GB，颜色与托盘图标同阈值 |
+| 打开主界面 | 唤出玻璃主界面（双击托盘同效） |
 | 清理物理内存 | 全部四项（工作集 + 修改页 + 备用列表 + 文件缓存） |
 | 清理工作集 | `MemoryEmptyWorkingSets`，把进程工作集里的闲置页换出 |
 | 清理系统缓存 | `SetSystemFileCacheSize` 收缩系统文件缓存 |
@@ -87,10 +101,11 @@ RainMem.exe --elevated      已提权实例，跳过再次提权与单实例互�
 RainMem.exe --autostart     计划任务用的参数
 RainMem.exe --install-autostart / --remove-autostart
                             提权小工：只建/删计划任务，干完退出
+RainMem.exe --window        启动后直接打开主界面；已有实例在跑则唤出那一份
 RainMem.exe --selftest      提权跑一次完整清理并把每步结果写日志，用于验收权限链路
 ```
 
-单实例是两层锁：提权实例占 `Local\RainMemElevatedMutex`，普通实例启动前先探这把锁，避免「提权实例 + 普通实例」两个托盘图标。
+单实例是两层锁：提权实例占 `Local\RainMemElevatedMutex`，普通实例启动前先探这把锁，避免「提权实例 + 普通实例」两个托盘图标。带 `--window` 又撞上单实例时，后来那个进程会在 `%APPDATA%\RainMem` 丢一个 `show.request` 文件就退出，托盘里的实例 600ms 轮询到就自己把主界面拉出来——用文件不用窗口消息，是因为普通权限进程 `PostMessage` 到提权窗口会被 UIPI 直接拦掉。
 
 ## 自己构建
 
@@ -114,6 +129,7 @@ src/mem/MemInfo.cpp       占用采集 + NtSetSystemInformation / SetSystemFileC
 src/render/*              Composition 宿主、D3D11/D2D 设备、模糊 backdrop、玻璃外壳
 src/shell/TrayIcon.cpp    4x 超采样环形图标（随占用变色）
 src/ui/MenuWindow.cpp     多面板玻璃菜单（Meter 行 / 勾选 / 子菜单 / 键盘导航）
+src/ui/MainWindow.cpp     主界面（单块玻璃卡片 / 占用大字 / 三枚胶囊 / 设置行 / 阴影）
 tools/make-icon.ps1       程序图标生成器（玻璃底座 + 进度环，A/B/C 三套备选）
 ```
 
