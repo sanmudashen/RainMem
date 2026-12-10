@@ -1,8 +1,39 @@
+#pragma code_page(65001)
 #include <windows.h>
 
-// 图标原始字节（Qt/自绘解码用）与安装负载
+// 图标原始字节（自绘解码用）与安装负载
 1 RCDATA "@APP_ICO@"
 2 RCDATA "@SETUP_PAYLOAD@"
 
 // 让 setup exe 自己也带上同一枚图标
 1 ICON "@APP_ICO@"
+
+// 文件属性里要看得出版本与用途
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @SETUP_VER_NUM@
+PRODUCTVERSION @SETUP_VER_NUM@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName", "sanmudashen"
+            VALUE "FileDescription", "RainMem 安装程序"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "InternalName", "RainMemSetup"
+            VALUE "OriginalFilename", "RainMemSetup.exe"
+            VALUE "ProductName", "RainMem"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+            VALUE "LegalCopyright", "MIT License"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

@@ -55,6 +55,8 @@ target_link_libraries(RainMem PRIVATE
 
 set(SETUP_PAYLOAD "${CMAKE_BINARY_DIR}/RainMem.exe")
 set(APP_ICO "${CMAKE_SOURCE_DIR}/res/app.ico")
+string(REPLACE "." "," SETUP_VER_CSV "${PROJECT_VERSION}")
+set(SETUP_VER_NUM "${SETUP_VER_CSV},0")
 configure_file("${CMAKE_SOURCE_DIR}/installer/setup.rc.in" "${CMAKE_BINARY_DIR}/setup_gen.rc" @ONLY)
 
 add_executable(RainMemSetup WIN32
