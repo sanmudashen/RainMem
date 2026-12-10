@@ -15,17 +15,10 @@ constexpr UINT kTimerShowRequest = 5;
 constexpr int kHotkeyCleanAll = 1;
 
 constexpr wchar_t kAppName[] = L"RainMem";
-constexpr wchar_t kAppVersion[] = L"1.0.4";
+constexpr wchar_t kAppVersion[] = L"1.0.5";
 
 enum MenuId : int {
     kIdCleanAll = 100,
-    kIdCleanWorkingSet = 101,
-    kIdCleanFileCache = 102,
-    kIdCleanStandby = 103,
-
-    kIdIntervalBase = 230,   // 定时清理：0/5/15/30/60/120 分钟
-    kIdThresholdBase = 240,  // 阈值清理：关/70/75/80/85/90 %
-    kIdAutostart = 220,
     kIdRunAsAdmin = 221,
 
     kIdOpenWindow = 400,
@@ -36,24 +29,6 @@ enum MenuId : int {
     kIdCleanFromDetails = 303,
 };
 
-// 自动清理两个维度各自的选项，下标与子菜单行一一对应
-const int kIntervalMinutes[] = {0, 5, 15, 30, 60, 120};
-const int kThresholdPercents[] = {0, 70, 75, 80, 85, 90};
-
-int IndexOfInterval(int minutes) {
-    for (int i = 0; i < 6; ++i) {
-        if (kIntervalMinutes[i] == minutes) return i;
-    }
-    return 0;
-}
-
-int IndexOfThreshold(const Config& cfg) {
-    if (!cfg.thresholdOn) return 0;
-    for (int i = 1; i < 6; ++i) {
-        if (kThresholdPercents[i] == cfg.threshold) return i;
-    }
-    return 3;  // 阈值被手改成选项外的值时，从 80% 继续往下一档走
-}
 
 struct CleanPayload {
     memx::CleanResult result;
@@ -80,16 +55,6 @@ std::wstring FormatPercentDetail(const memx::Snapshot& s) {
     return buffer;
 }
 
-std::wstring IntervalLabel(const Config& cfg) {
-    if (!cfg.intervalOn || cfg.intervalMinutes <= 0) return L"关闭";
-    if (cfg.intervalMinutes % 60 == 0) return L"每 " + std::to_wstring(cfg.intervalMinutes / 60) + L" 小时";
-    return L"每 " + std::to_wstring(cfg.intervalMinutes) + L" 分钟";
-}
-
-std::wstring ThresholdLabel(const Config& cfg) {
-    if (!cfg.thresholdOn) return L"关闭";
-    return L"占用 ≥ " + std::to_wstring(cfg.threshold) + L"%";
-}
 
 float ScaleForPoint(POINT pt) {
     HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -201,28 +166,9 @@ void App::BuildMainMenu(std::vector<MenuItem>& items) {
     items.push_back(MakeItem(kIdOpenWindow, L"打开主界面", L"双击托盘", true));
     items.push_back(MenuItem::Separator());
 
-    const bool admin = memx::IsElevated();
     const bool idle = !m_cleanBusy;
     items.push_back(MakeItem(kIdCleanAll, L"清理物理内存", m_hotkeyOk ? L"Ctrl+Alt+M" : L"", idle,
                             false));
-    items.push_back(MakeItem(kIdCleanWorkingSet, L"清理工作集", admin ? L"" : L"需管理员", idle && admin));
-    items.push_back(MakeItem(kIdCleanFileCache, L"清理系统缓存", L"", idle));
-    items.push_back(MakeItem(kIdCleanStandby, L"清空备用列表", admin ? L"" : L"需管理员", idle && admin));
-    items.push_back(MenuItem::Separator());
-
-    MenuItem intervalItem = MakeItem(kIdIntervalBase, L"定时清理",
-                                     IntervalLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true,
-                                     m_cfg.intervalOn);
-    intervalItem.submenu = true;
-    items.push_back(intervalItem);
-
-    MenuItem thresholdItem = MakeItem(kIdThresholdBase, L"阈值清理",
-                                      ThresholdLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true,
-                                      m_cfg.thresholdOn);
-    thresholdItem.submenu = true;
-    items.push_back(thresholdItem);
-
-    items.push_back(MakeItem(kIdAutostart, L"开机自启", L"", true, m_autostartOn));
     if (!memx::IsElevated()) {
         items.push_back(MakeItem(kIdRunAsAdmin, L"以管理员身份重启", L"", true));
     }
@@ -252,40 +198,13 @@ void App::BuildDetailMenu(std::vector<MenuItem>& items) {
     items.push_back(MakeItem(kIdExit, L"退出 RainMem"));
 }
 
-bool App::BuildSubmenu(int id, std::vector<MenuItem>& out) {
-    const bool admin = memx::IsElevated();
-    if (id >= kIdIntervalBase && id <= kIdIntervalBase + 5) {
-        static const wchar_t* kLabels[] = {L"关闭",     L"每 5 分钟",  L"每 15 分钟",
-                                           L"每 30 分钟", L"每 60 分钟", L"每 120 分钟"};
-        for (int i = 0; i <= 5; ++i) {
-            // 没有管理员权限时定时清理只做得到一半，干脆不给选，别让人以为管用了
-            const bool ok = admin || i == 0;
-            out.push_back(MakeItem(kIdIntervalBase + i, kLabels[i], ok ? L"" : L"需管理员", ok,
-                                   i == 0 ? !m_cfg.intervalOn
-                                          : (m_cfg.intervalOn && m_cfg.intervalMinutes == kIntervalMinutes[i])));
-        }
-        return true;
-    }
-    if (id >= kIdThresholdBase && id <= kIdThresholdBase + 5) {
-        static const wchar_t* kLabels[] = {L"关闭", L"占用 70%", L"占用 75%",
-                                           L"占用 80%", L"占用 85%", L"占用 90%"};
-        for (int i = 0; i <= 5; ++i) {
-            const bool ok = admin || i == 0;
-            out.push_back(MakeItem(kIdThresholdBase + i, kLabels[i], ok ? L"" : L"需管理员", ok,
-                                   i == 0 ? !m_cfg.thresholdOn : (m_cfg.thresholdOn && m_cfg.threshold == kThresholdPercents[i])));
-        }
-        return true;
-    }
-    return false;
-}
-
 void App::ShowMenu(POINT anchor) {
     RefreshStats(true);
     std::vector<MenuItem> items;
     BuildMainMenu(items);
+
     m_menu.Show(anchor, std::move(items), Theme::Detect(), ScaleForPoint(anchor),
-                [this](int id) { OnSelect(id); },
-                [this](int id, std::vector<MenuItem>& out) { return BuildSubmenu(id, out); });
+                [this](int id) { OnSelect(id); }, nullptr);
 }
 
 void App::ShowDetails(POINT anchor) {
@@ -325,24 +244,7 @@ void App::OnWindowAction(int id, int value) {
 }
 
 void App::OnSelect(int id) {
-    if (id >= kIdIntervalBase && id <= kIdIntervalBase + 5) {
-        const int index = id - kIdIntervalBase;
-        m_cfg.intervalOn = index != 0;
-        if (index != 0) m_cfg.intervalMinutes = kIntervalMinutes[index];
-        m_cfg.Save();
-        LOG(L"定时清理 -> %d（%d 分钟）", m_cfg.intervalOn ? 1 : 0, m_cfg.intervalMinutes);
-        RefreshWindow();
-        return;
-    }
-    if (id >= kIdThresholdBase && id <= kIdThresholdBase + 5) {
-        const int index = id - kIdThresholdBase;
-        m_cfg.thresholdOn = index != 0;
-        if (index != 0) m_cfg.threshold = kThresholdPercents[index];
-        m_cfg.Save();
-        LOG(L"阈值清理 -> %d，阈值 %d%%", m_cfg.thresholdOn ? 1 : 0, m_cfg.threshold);
-        RefreshWindow();
-        return;
-    }
+
 
     switch (id) {
         case kIdOpenWindow:
@@ -372,19 +274,7 @@ void App::OnSelect(int id) {
         case kIdCleanFromDetails:
             StartClean(memx::kAll, L"物理内存");
             break;
-        case kIdCleanWorkingSet:
-            StartClean(memx::kWorkingSets, L"工作集");
-            break;
-        case kIdCleanFileCache:
-            StartClean(memx::kFileCache, L"系统缓存");
-            break;
-        case kIdCleanStandby:
-            StartClean(memx::kStandby, L"备用列表");
-            break;
-        case kIdAutostart:
-            ToggleAutostart();
-            RefreshWindow();
-            break;
+
         case kIdRunAsAdmin:
             RunElevated();
             break;

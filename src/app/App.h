@@ -19,7 +19,6 @@ private:
 
     void BuildMainMenu(std::vector<MenuItem>& items);
     void BuildDetailMenu(std::vector<MenuItem>& items);
-    bool BuildSubmenu(int id, std::vector<MenuItem>& out);
     void ShowMenu(POINT anchor);
     void OpenMainWindow();
     MainState BuildMainState() const;

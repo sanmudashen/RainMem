@@ -11,8 +11,6 @@ Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **R
 
 ![主菜单](docs/menu.png)
 
-![子菜单](docs/submenu.png)
-
 - 产物：`dist\RainMem.exe`（单文件，静态 CRT，约 460 KB，无需运行库）
 - 技术栈：C++20 / MSVC / CMake + Ninja / WinRT Composition（DesktopWindowTarget）+ Direct2D / DirectWrite
 
@@ -54,12 +52,7 @@ pwsh tools\make-icon.ps1 -Variant A -Out res\app.ico
 | 物理内存 3.5dip 进度条 | 顶部 Meter 行，显示百分比与 已用/总量 GB，颜色与托盘图标同阈值 |
 | 打开主界面 | 唤出玻璃主界面（双击托盘同效） |
 | 清理物理内存 | 全部四项（工作集 + 修改页 + 备用列表 + 文件缓存） |
-| 清理工作集 | `MemoryEmptyWorkingSets`，把进程工作集里的闲置页换出 |
-| 清理系统缓存 | `SetSystemFileCacheSize` 收缩系统文件缓存 |
-| 清空备用列表 | `MemoryPurgeStandbyList` + `MemoryPurgeLowPriorityStandbyList` |
-| 定时清理 ▸ | 关闭 / 每 5 / 15 / 30 / 60 / 120 分钟 —— 到点清一次 |
-| 阈值清理 ▸ | 关闭 / 占用 70 / 75 / 80 / 85 / 90% —— 占用飙到线就清 |
-| 以管理员身份重启 | UAC 提权重启（清空备用列表需要它） |
+| 以管理员身份重启 | UAC 提权重启（清空备用列表需要它；已是管理员时不显示） |
 | 内存详情 | 打开配置目录 |
 | 退出 RainMem | 退出 |
 
@@ -67,7 +60,7 @@ pwsh tools\make-icon.ps1 -Variant A -Out res\app.ico
 
 - 双击启动时默认自动抬权重启一次（`autoElevate`，UAC 只弹这一次）。用户在 UAC 上点「否」就降级跑，不反复弹。
 - 开机自启**不再写 HKCU Run 键**，改成计划任务 `RainMem`：登录触发 + 延迟 20 秒 + `HighestAvailable`，登录即以管理员权限启动、不弹 UAC；任务里关掉了「用电池就不启动」「3 天超时杀掉」这些默认坑，超时设为无限。
-- 非管理员状态下菜单会把做不到的项直接灰掉并标「需管理员」（清理工作集、清空备用列表、自动清理的定时项），不给假动作；自动清理也会跳过并气泡提醒一次，而不是假装清了。
+- 菜单只留高频动作：清理物理内存、打开主界面、内存详情、退出；分项清理（工作集 / 系统缓存 / 备用列表）、定时清理、阈值清理、开机自启全部收进主界面，菜单不再重复一遍。分项清理在主界面里按权限置灰并标「需管理员」，自动清理无管理员权限时跳过并气泡提醒一次，都不给假动作。
 - 「以管理员身份重启」仍在（非提权时才出现），用于手动切换。
 
 非管理员态长这样，做不到的项直接灰掉并标「需管理员」：
