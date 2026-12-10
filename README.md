@@ -5,7 +5,7 @@
 
 Windows 托盘常驻内存清理工具，功能对标 Mem Reduct，界面按 **RainDock** 的液态玻璃（Liquid Glass）Win11 皮肤 1:1 复刻。
 
-**下载**：[Releases](https://github.com/sanmudashen/RainMem/releases/latest) 里的 `RainMem.exe`，单文件免安装；或直接 `git clone` 后用 `build.ps1` 自己编。
+**下载**：[Releases](https://github.com/sanmudashen/RainMem/releases/latest) 里的 `RainMem.exe`（单文件免安装）或 `RainMemSetup.exe`（安装包：快捷方式 + 卸载项 + 可选自启）；也可以 `git clone` 后用 `build.ps1` 自己编。
 
 ![主界面](docs/main-window.png)
 
@@ -104,6 +104,30 @@ RainMem.exe --selftest      提权跑一次完整清理并把每步结果写日�
 
 单实例是两层锁：提权实例占 `Local\RainMemElevatedMutex`，普通实例启动前先探这把锁，避免「提权实例 + 普通实例」两个托盘图标。带 `--window` 又撞上单实例时，后来那个进程会在 `%APPDATA%\RainMem` 丢一个 `show.request` 文件就退出，托盘里的实例 600ms 轮询到就自己把主界面拉出来——用文件不用窗口消息，是因为普通权限进程 `PostMessage` 到提权窗口会被 UIPI 直接拦掉。
 
+## 安装包
+
+`RainMemSetup.exe`（约 900 KB）是自绘安装器，界面按 macOS 安装器的规矩来：跟随系统深/浅色、左上三个交通灯圆点、圆角 12 的整块卡片、蓝 `#007AFF` 主按钮、底部右对齐按钮组。没有套 Inno Setup / NSIS 模板，安装器跟主程序共用同一套 `CompositionHost` + Direct2D 渲染，所以体积才 900 KB。
+
+![安装器欢迎页](docs/setup-welcome.png)
+
+![安装器安装中](docs/setup-progress.png)
+
+![安装器完成页](docs/setup-done.png)
+
+- 安装位置默认 `%LOCALAPPDATA%\Programs\RainMem`（per-user，不弹 UAC），「更改…」可换目录
+- 三个勾选项：创建桌面快捷方式 / 开机自动启动（走计划任务 `RainMem`，登录即提权、不弹 UAC）/ 安装完成后运行
+- 装完写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RainMem`，「设置 → 应用」和开始菜单右键都能卸载
+- 卸载清快捷方式、卸载键、计划任务，然后 `cmd /c timeout /t 2 & rd /s /q` 延迟删目录（自己删不掉自己）
+- 装到落点的那份副本也叫 `RainMemSetup.exe`，卸载靠 `RainMemSetup.exe --uninstall`；被占用时安装器会退回欢迎页并提示先退出正在跑的 RainMem
+- 安装器本身也写 `%LOCALAPPDATA%\RainMem\raimmem.log`，跟主程序同一个日志文件
+
+深色主题：
+
+![安装器深色](docs/setup-dark.png)
+
+截图脚本 `tools\capture-setup.ps1` 会用 `RAINMEM_SETUP_THEME` 强制主题、`PostMessage` 点「安装」、分阶段抓图，用来回归视觉。
+
+
 ## 自己构建
 
 需要 VS Build Tools（MSVC x64 + Windows SDK）与 CMake / Ninja：
@@ -111,7 +135,7 @@ RainMem.exe --selftest      提权跑一次完整清理并把每步结果写日�
 ```powershell
 git clone https://github.com/sanmudashen/RainMem.git
 cd RainMem
-.\build.ps1          # vcvars64 → cmake -G Ninja → build\Release → dist\RainMem.exe
+.\build.ps1          # vcvars64 → cmake -G Ninja → build\Release → dist\RainMem.exe + dist\RainMemSetup.exe
 ```
 
 源码结构：
@@ -127,7 +151,10 @@ src/render/*              Composition 宿主、D3D11/D2D 设备、模糊 backdro
 src/shell/TrayIcon.cpp    4x 超采样环形图标（随占用变色）
 src/ui/MenuWindow.cpp     多面板玻璃菜单（Meter 行 / 勾选 / 子菜单 / 键盘导航）
 src/ui/MainWindow.cpp     主界面（单块玻璃卡片 / 占用大字 / 三枚胶囊 / 设置行 / 阴影）
+installer/SetupApp.cpp    安装器（自绘 macOS 风格 UI + 安装/卸载逻辑 + WIC 解图标 + 主题探测）
+installer/setup.rc.in     安装器资源模板（把 RainMem.exe 与 app.ico 以 RCDATA 打进去）
 tools/make-icon.ps1       程序图标生成器（玻璃底座 + 进度环，A/B/C 三套备选）
+tools/capture-setup.ps1  安装器分阶段截图脚本
 ```
 
 ## 与 Mem Reduct 的差异

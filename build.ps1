@@ -48,6 +48,16 @@ Copy-Item (Join-Path $buildDir 'RainMem.exe') $dist -Force
 $size = [math]::Round((Get-Item (Join-Path $dist 'RainMem.exe')).Length / 1KB)
 Write-Host "完成：$dist\RainMem.exe ($size KB)" -ForegroundColor Green
 
+# 安装包（把刚编好的 RainMem.exe 当负载打进去）
+cmake --build $buildDir --target RainMemSetup
+if ($LASTEXITCODE -ne 0) { throw '安装包编译失败。' }
+$setup = Join-Path $buildDir 'RainMemSetup.exe'
+if (Test-Path $setup) {
+    Copy-Item $setup $dist -Force
+    $ssize = [math]::Round((Get-Item (Join-Path $dist 'RainMemSetup.exe')).Length / 1KB)
+    Write-Host "安装包：$dist\RainMemSetup.exe ($ssize KB)" -ForegroundColor Green
+}
+
 if ($Run) {
     Get-Process RainMem -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Process (Join-Path $dist 'RainMem.exe')

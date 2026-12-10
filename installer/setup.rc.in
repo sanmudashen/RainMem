@@ -1,0 +1,8 @@
+#include <windows.h>
+
+// 图标原始字节（Qt/自绘解码用）与安装负载
+1 RCDATA "@APP_ICO@"
+2 RCDATA "@SETUP_PAYLOAD@"
+
+// 让 setup exe 自己也带上同一枚图标
+1 ICON "@APP_ICO@"
