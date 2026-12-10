@@ -5,8 +5,10 @@
 #include <string>
 
 struct Config {
-    // 0=关闭 1=每 5 分钟 2=每 15 分钟 3=每 30 分钟 4=每 60 分钟 5=占用超过阈值
-    int autoMode = 0;
+    // 自动清理两个维度，各管各的，可以同时开：
+    // intervalMinutes = 0 表示不定时；thresholdOn = 占用超过 threshold 时清
+    int intervalMinutes = 0;
+    bool thresholdOn = false;
     int threshold = 80;
     bool autostart = true;
     // 手动启动时自动抬权重启一次（UAC 一次），否则清理只能做一半

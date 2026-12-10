@@ -13,7 +13,7 @@ constexpr wchar_t kWinClass[] = L"RainMemMainWindow";
 
 // 卡片度量（dip）
 constexpr float kW = 440.0f;
-constexpr float kH = 524.0f;
+constexpr float kH = 562.0f;
 constexpr float kPad = 20.0f;
 constexpr float kRadius = 14.0f;
 constexpr float kShadowPad = 16.0f;
@@ -25,11 +25,11 @@ constexpr float kPrimaryH = 42.0f;
 constexpr float kChipTop = 258.0f;
 constexpr float kChipH = 34.0f;
 constexpr float kChipGap = 8.0f;
-constexpr float kSectionTop = 306.0f;
-constexpr float kRowTop = 326.0f;
-constexpr float kRowStep = 50.0f;
-constexpr float kRowH = 46.0f;
-constexpr float kFooterTop = 484.0f;
+constexpr float kSectionTop = 302.0f;
+constexpr float kRowTop = 322.0f;
+constexpr float kRowStep = 48.0f;
+constexpr float kRowH = 44.0f;
+constexpr float kFooterTop = 522.0f;
 
 constexpr int kIdClose = 900;
 constexpr int kIdMinimize = 901;
@@ -63,15 +63,15 @@ std::wstring FormatBytes(unsigned long long bytes) {
     return buffer;
 }
 
-std::wstring AutoModeLabel(const MainState& s) {
-    switch (s.autoMode) {
-        case 1: return L"每 5 分钟";
-        case 2: return L"每 15 分钟";
-        case 3: return L"每 30 分钟";
-        case 4: return L"每 60 分钟";
-        case 5: return L"超过 " + std::to_wstring(s.threshold) + L"%";
-        default: return L"关闭";
-    }
+std::wstring IntervalText(const MainState& s) {
+    if (s.intervalMinutes <= 0) return L"关闭";
+    if (s.intervalMinutes % 60 == 0) return L"每 " + std::to_wstring(s.intervalMinutes / 60) + L" 小时";
+    return L"每 " + std::to_wstring(s.intervalMinutes) + L" 分钟";
+}
+
+std::wstring ThresholdText(const MainState& s) {
+    if (!s.thresholdOn) return L"关闭";
+    return L"占用 ≥ " + std::to_wstring(s.threshold) + L"%";
 }
 
 float ScaleForCaret(POINT pt) {
@@ -222,9 +222,10 @@ void MainWindow::Layout() {
                           (kChipTop + kChipH) * s});
     }
 
-    for (int i = 0; i < 3; ++i) {
+    static const int kRowIds[4] = {kWinCycleAuto, kWinCycleThreshold, kWinToggleAutostart, kWinElevate};
+    for (int i = 0; i < 4; ++i) {
         const float y0 = kRowTop + i * kRowStep;
-        m_hits.push_back({kWinCycleAuto + i, (kPad - 8.0f) * s, y0 * s, (kW - kPad + 8.0f) * s, (y0 + kRowH) * s});
+        m_hits.push_back({kRowIds[i], (kPad - 8.0f) * s, y0 * s, (kW - kPad + 8.0f) * s, (y0 + kRowH) * s});
     }
 }
 
@@ -591,21 +592,33 @@ void MainWindow::RedrawContent() {
                  D2D1::ColorF(1, 1, 1, 0.96f));
         };
 
-        // 自动清理
+        // 定时清理
         {
             const float y0 = kRowTop;
             const D2D1_RECT_F rc = rowBg(kWinCycleAuto, y0);
-            text(L"自动清理", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
+            text(L"定时清理", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
                  WithAlpha(textColor, 0.92f));
-            std::wstring value = AutoModeLabel(st);
-            if (!st.admin && st.autoMode != 0) value += L" · 需管理员";
+            std::wstring value = IntervalText(st);
+            if (!st.admin && st.intervalMinutes > 0) value += L" · 需管理员";
+            text(value, m_value.get(), D2D1::RectF(rc.left, rc.top, rc.right - 14.0f * s, rc.bottom),
+                 WithAlpha(textColor, 0.55f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        }
+
+        // 阈值清理
+        {
+            const float y0 = kRowTop + kRowStep;
+            const D2D1_RECT_F rc = rowBg(kWinCycleThreshold, y0);
+            text(L"阈值清理", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
+                 WithAlpha(textColor, 0.92f));
+            std::wstring value = ThresholdText(st);
+            if (!st.admin && st.thresholdOn) value += L" · 需管理员";
             text(value, m_value.get(), D2D1::RectF(rc.left, rc.top, rc.right - 14.0f * s, rc.bottom),
                  WithAlpha(textColor, 0.55f), DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
 
         // 开机自启
         {
-            const float y0 = kRowTop + kRowStep;
+            const float y0 = kRowTop + kRowStep * 2.0f;
             const D2D1_RECT_F rc = rowBg(kWinToggleAutostart, y0);
             text(L"开机自启", m_body.get(), D2D1::RectF(rc.left + 14.0f * s, rc.top, rc.right - 150.0f * s, rc.bottom),
                  WithAlpha(textColor, 0.92f));
@@ -617,7 +630,7 @@ void MainWindow::RedrawContent() {
 
         // 权限
         {
-            const float y0 = kRowTop + kRowStep * 2.0f;
+            const float y0 = kRowTop + kRowStep * 3.0f;
             const D2D1_RECT_F rc = rowBg(kWinElevate, y0);
             if (st.admin) {
                 text(L"已以管理员运行", m_body.get(),
@@ -729,7 +742,8 @@ void MainWindow::SetTheme(const Theme& theme) { m_theme = theme; }
 void MainWindow::Sync(const MainState& state) {
     const bool changed = state.percent != m_state.percent || state.usedGB != m_state.usedGB ||
                          state.totalGB != m_state.totalGB || state.standby != m_state.standby ||
-                         state.cache != m_state.cache || state.autoMode != m_state.autoMode ||
+                         state.cache != m_state.cache || state.intervalMinutes != m_state.intervalMinutes ||
+                         state.thresholdOn != m_state.thresholdOn ||
                          state.threshold != m_state.threshold || state.autostart != m_state.autostart ||
                          state.admin != m_state.admin || state.busy != m_state.busy ||
                          state.lastResult != m_state.lastResult || state.version != m_state.version;

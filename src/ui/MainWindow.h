@@ -18,7 +18,9 @@ enum MainAction : int {
     kWinCleanWorkingSet = 501,
     kWinCleanFileCache = 502,
     kWinCleanStandby = 503,
-    kWinCycleAuto = 504,
+    kWinCycleAuto = 504,       // 定时清理：循环切换间隔
+    kWinCycleThreshold = 507,  // 阈值清理：循环切换阈值
+    
     kWinToggleAutostart = 505,
     kWinElevate = 506,
 };
@@ -29,7 +31,8 @@ struct MainState {
     double totalGB = 0.0;
     unsigned long long standby = 0;
     unsigned long long cache = 0;
-    int autoMode = 0;
+    int intervalMinutes = 0;  // 0 = 不定时
+    bool thresholdOn = false;
     int threshold = 80;
     bool autostart = false;
     bool admin = false;

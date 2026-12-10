@@ -76,7 +76,16 @@ void Config::Load() {
         LOG(L"没有配置文件，使用默认值");
         return;
     }
-    autoMode = std::clamp(ReadInt(json, "autoMode", autoMode), 0, 5);
+    // 老配置只有一个 autoMode（0–5 单选），读进来折算成两个维度
+    const int legacy = std::clamp(ReadInt(json, "autoMode", -1), -1, 5);
+    if (legacy == 5) {
+        thresholdOn = true;
+    } else if (legacy >= 1 && legacy <= 4) {
+        static const int kLegacyMinutes[] = {0, 5, 15, 30, 60};
+        intervalMinutes = kLegacyMinutes[legacy];
+    }
+    intervalMinutes = std::clamp(ReadInt(json, "intervalMinutes", intervalMinutes), 0, 1440);
+    thresholdOn = ReadBool(json, "thresholdClean", thresholdOn);
     threshold = std::clamp(ReadInt(json, "threshold", threshold), 50, 95);
     autostart = ReadBool(json, "autostart", autostart);
     autoElevate = ReadBool(json, "autoElevate", autoElevate);
@@ -88,12 +97,14 @@ void Config::Save() const {
     if (_wfopen_s(&f, AppPaths::ConfigFile().c_str(), L"wb") != 0 || !f) return;
     fprintf(f,
             "{\n"
-            "  \"autoMode\": %d,\n"
+            "  \"intervalMinutes\": %d,\n"
+            "  \"thresholdClean\": %s,\n"
             "  \"threshold\": %d,\n"
             "  \"autostart\": %s,\n"
             "  \"autoElevate\": %s\n"
             "}\n",
-            autoMode, threshold, autostart ? "true" : "false", autoElevate ? "true" : "false");
+            intervalMinutes, thresholdOn ? "true" : "false", threshold, autostart ? "true" : "false",
+            autoElevate ? "true" : "false");
     fclose(f);
 }
 

@@ -15,7 +15,7 @@ constexpr UINT kTimerShowRequest = 5;
 constexpr int kHotkeyCleanAll = 1;
 
 constexpr wchar_t kAppName[] = L"RainMem";
-constexpr wchar_t kAppVersion[] = L"1.0.2";
+constexpr wchar_t kAppVersion[] = L"1.0.3";
 
 enum MenuId : int {
     kIdCleanAll = 100,
@@ -23,7 +23,8 @@ enum MenuId : int {
     kIdCleanFileCache = 102,
     kIdCleanStandby = 103,
 
-    kIdAutoBase = 200,  // 200 + autoMode
+    kIdIntervalBase = 230,   // 定时清理：0/5/15/30/60/120 分钟
+    kIdThresholdBase = 240,  // 阈值清理：关/70/75/80/85/90 %
     kIdAutostart = 220,
     kIdRunAsAdmin = 221,
 
@@ -34,6 +35,25 @@ enum MenuId : int {
     kIdOpenConfig = 302,
     kIdCleanFromDetails = 303,
 };
+
+// 自动清理两个维度各自的选项，下标与子菜单行一一对应
+const int kIntervalMinutes[] = {0, 5, 15, 30, 60, 120};
+const int kThresholdPercents[] = {0, 70, 75, 80, 85, 90};
+
+int IndexOfInterval(int minutes) {
+    for (int i = 0; i < 6; ++i) {
+        if (kIntervalMinutes[i] == minutes) return i;
+    }
+    return 0;
+}
+
+int IndexOfThreshold(const Config& cfg) {
+    if (!cfg.thresholdOn) return 0;
+    for (int i = 1; i < 6; ++i) {
+        if (kThresholdPercents[i] == cfg.threshold) return i;
+    }
+    return 3;  // 阈值被手改成选项外的值时，从 80% 继续往下一档走
+}
 
 struct CleanPayload {
     memx::CleanResult result;
@@ -60,15 +80,15 @@ std::wstring FormatPercentDetail(const memx::Snapshot& s) {
     return buffer;
 }
 
-std::wstring AutoModeLabel(const Config& cfg) {
-    switch (cfg.autoMode) {
-        case 1: return L"每 5 分钟";
-        case 2: return L"每 15 分钟";
-        case 3: return L"每 30 分钟";
-        case 4: return L"每 60 分钟";
-        case 5: return L"超过 " + std::to_wstring(cfg.threshold) + L"%";
-        default: return L"关闭";
-    }
+std::wstring IntervalLabel(const Config& cfg) {
+    if (cfg.intervalMinutes <= 0) return L"关闭";
+    if (cfg.intervalMinutes % 60 == 0) return L"每 " + std::to_wstring(cfg.intervalMinutes / 60) + L" 小时";
+    return L"每 " + std::to_wstring(cfg.intervalMinutes) + L" 分钟";
+}
+
+std::wstring ThresholdLabel(const Config& cfg) {
+    if (!cfg.thresholdOn) return L"关闭";
+    return L"占用 ≥ " + std::to_wstring(cfg.threshold) + L"%";
 }
 
 float ScaleForPoint(POINT pt) {
@@ -190,10 +210,17 @@ void App::BuildMainMenu(std::vector<MenuItem>& items) {
     items.push_back(MakeItem(kIdCleanStandby, L"清空备用列表", admin ? L"" : L"需管理员", idle && admin));
     items.push_back(MenuItem::Separator());
 
-    MenuItem autoItem = MakeItem(kIdAutoBase + m_cfg.autoMode, L"自动清理",
-                                 AutoModeLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true, m_cfg.autoMode != 0);
-    autoItem.submenu = true;
-    items.push_back(autoItem);
+    MenuItem intervalItem = MakeItem(kIdIntervalBase, L"定时清理",
+                                     IntervalLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true,
+                                     m_cfg.intervalMinutes > 0);
+    intervalItem.submenu = true;
+    items.push_back(intervalItem);
+
+    MenuItem thresholdItem = MakeItem(kIdThresholdBase, L"阈值清理",
+                                      ThresholdLabel(m_cfg) + (admin ? L"" : L" · 需管理员"), true,
+                                      m_cfg.thresholdOn);
+    thresholdItem.submenu = true;
+    items.push_back(thresholdItem);
 
     items.push_back(MakeItem(kIdAutostart, L"开机自启", L"", true, m_autostartOn));
     if (!memx::IsElevated()) {
@@ -226,16 +253,29 @@ void App::BuildDetailMenu(std::vector<MenuItem>& items) {
 }
 
 bool App::BuildSubmenu(int id, std::vector<MenuItem>& out) {
-    if (id < kIdAutoBase || id > kIdAutoBase + 5) return false;
-    static const wchar_t* kLabels[] = {L"关闭", L"每 5 分钟", L"每 15 分钟", L"每 30 分钟", L"每 60 分钟", L"超过 80% 时"};
     const bool admin = memx::IsElevated();
-    for (int mode = 0; mode <= 5; ++mode) {
-        // 没有管理员权限时定时/阈值清理只做得到一半，干脆不给选，别让人以为管用了
-        const bool ok = admin || mode == 0;
-        out.push_back(MakeItem(kIdAutoBase + mode, kLabels[mode], ok ? L"" : L"需管理员", ok,
-                               m_cfg.autoMode == mode));
+    if (id >= kIdIntervalBase && id <= kIdIntervalBase + 5) {
+        static const wchar_t* kLabels[] = {L"关闭",     L"每 5 分钟",  L"每 15 分钟",
+                                           L"每 30 分钟", L"每 60 分钟", L"每 120 分钟"};
+        for (int i = 0; i <= 5; ++i) {
+            // 没有管理员权限时定时清理只做得到一半，干脆不给选，别让人以为管用了
+            const bool ok = admin || i == 0;
+            out.push_back(MakeItem(kIdIntervalBase + i, kLabels[i], ok ? L"" : L"需管理员", ok,
+                                   m_cfg.intervalMinutes == kIntervalMinutes[i]));
+        }
+        return true;
     }
-    return true;
+    if (id >= kIdThresholdBase && id <= kIdThresholdBase + 5) {
+        static const wchar_t* kLabels[] = {L"关闭", L"占用 70%", L"占用 75%",
+                                           L"占用 80%", L"占用 85%", L"占用 90%"};
+        for (int i = 0; i <= 5; ++i) {
+            const bool ok = admin || i == 0;
+            out.push_back(MakeItem(kIdThresholdBase + i, kLabels[i], ok ? L"" : L"需管理员", ok,
+                                   i == 0 ? !m_cfg.thresholdOn : (m_cfg.thresholdOn && m_cfg.threshold == kThresholdPercents[i])));
+        }
+        return true;
+    }
+    return false;
 }
 
 void App::ShowMenu(POINT anchor) {
@@ -256,10 +296,20 @@ void App::ShowDetails(POINT anchor) {
 }
 
 void App::OnSelect(int id) {
-    if (id >= kIdAutoBase && id <= kIdAutoBase + 5) {
-        m_cfg.autoMode = id - kIdAutoBase;
+    if (id >= kIdIntervalBase && id <= kIdIntervalBase + 5) {
+        m_cfg.intervalMinutes = kIntervalMinutes[id - kIdIntervalBase];
         m_cfg.Save();
-        LOG(L"自动清理模式 -> %d", m_cfg.autoMode);
+        LOG(L"定时清理 -> %d 分钟", m_cfg.intervalMinutes);
+        RefreshWindow();
+        return;
+    }
+    if (id >= kIdThresholdBase && id <= kIdThresholdBase + 5) {
+        const int index = id - kIdThresholdBase;
+        m_cfg.thresholdOn = index != 0;
+        if (index != 0) m_cfg.threshold = kThresholdPercents[index];
+        m_cfg.Save();
+        LOG(L"阈值清理 -> %d，阈值 %d%%", m_cfg.thresholdOn ? 1 : 0, m_cfg.threshold);
+        RefreshWindow();
         return;
     }
 
@@ -280,11 +330,20 @@ void App::OnSelect(int id) {
             RefreshWindow();
             break;
         case kWinCycleAuto:
-            m_cfg.autoMode = (m_cfg.autoMode + 1) % 6;
+            m_cfg.intervalMinutes = kIntervalMinutes[(IndexOfInterval(m_cfg.intervalMinutes) + 1) % 6];
             m_cfg.Save();
-            LOG(L"自动清理模式 -> %d", m_cfg.autoMode);
+            LOG(L"定时清理 -> %d 分钟", m_cfg.intervalMinutes);
             RefreshWindow();
             break;
+        case kWinCycleThreshold: {
+            const int next = (IndexOfThreshold(m_cfg) + 1) % 6;
+            m_cfg.thresholdOn = next != 0;
+            if (next != 0) m_cfg.threshold = kThresholdPercents[next];
+            m_cfg.Save();
+            LOG(L"阈值清理 -> %d，阈值 %d%%", m_cfg.thresholdOn ? 1 : 0, m_cfg.threshold);
+            RefreshWindow();
+            break;
+        }
         case kWinToggleAutostart:
             ToggleAutostart();
             RefreshWindow();
@@ -371,7 +430,8 @@ MainState App::BuildMainState() const {
     st.totalGB = m_snap.TotalGB();
     st.standby = m_snap.standby;
     st.cache = m_snap.systemCache;
-    st.autoMode = m_cfg.autoMode;
+    st.intervalMinutes = m_cfg.intervalMinutes;
+    st.thresholdOn = m_cfg.thresholdOn;
     st.threshold = m_cfg.threshold;
     st.autostart = m_autostartOn;
     st.admin = memx::IsElevated();
@@ -438,29 +498,32 @@ void App::RefreshStats(bool force) {
 void App::CheckAutoClean() {
     const unsigned long long now = GetTickCount64();
     if (!memx::IsElevated()) {
-        // 普通权限下定时清理只能清一半，还会把「释放了多少」报成假数，干脆不做，只提醒一次
-        if (m_cfg.autoMode != 0 && !m_adminWarned) {
+        // 普通权限下自动清理只能清一半，还会把「释放了多少」报成假数，干脆不做，只提醒一次
+        if ((m_cfg.intervalMinutes > 0 || m_cfg.thresholdOn) && !m_adminWarned) {
             m_adminWarned = true;
             LOG(L"自动清理已配置但当前无管理员权限，跳过");
             m_tray.ShowBalloon(L"RainMem", L"自动清理需要管理员权限，右键「以管理员身份重启」", NIIF_WARNING);
         }
         return;
     }
-    if (m_cfg.autoMode >= 1 && m_cfg.autoMode <= 4) {
-        static const unsigned long long kMinutes[] = {0, 5, 15, 30, 60};
-        const unsigned long long interval = kMinutes[m_cfg.autoMode] * 60000ull;
+
+    // 维度一：定时。StartClean 会把 m_lastAutoTick 重置成现在，所以这是「距上次清理多久」而不是「距上次检查多久」
+    if (m_cfg.intervalMinutes > 0) {
         if (m_lastAutoTick == 0) m_lastAutoTick = now;
+        const unsigned long long interval = static_cast<unsigned long long>(m_cfg.intervalMinutes) * 60000ull;
         if (now - m_lastAutoTick >= interval) {
-            LOG(L"自动清理：定时 %d 分钟", static_cast<int>(kMinutes[m_cfg.autoMode]));
-            StartClean(memx::kAll, L"自动清理");
+            LOG(L"自动清理（定时）：每 %d 分钟", m_cfg.intervalMinutes);
+            StartClean(memx::kAll, L"定时清理");
         }
-        return;
     }
-    if (m_cfg.autoMode == 5) {
+
+    // 维度二：阈值。跟定时互不影响，两个都开就是「到点清一次，中途飙高也清」
+    if (m_cfg.thresholdOn) {
         RefreshStats(false);
-        if (m_snap.percent >= static_cast<unsigned>(m_cfg.threshold) && now - m_lastAutoTick >= 60000ull) {
-            LOG(L"自动清理：占用 %u%% 越过阈值 %d%%", m_snap.percent, m_cfg.threshold);
-            StartClean(memx::kAll, L"自动清理");
+        if (m_snap.percent >= static_cast<unsigned>(m_cfg.threshold) && now - m_lastThresholdTick >= 60000ull) {
+            m_lastThresholdTick = now;
+            LOG(L"自动清理（阈值）：占用 %u%% 越过阈值 %d%%", m_snap.percent, m_cfg.threshold);
+            StartClean(memx::kAll, L"阈值清理");
         }
     }
 }

@@ -50,7 +50,8 @@ private:
     bool m_hotkeyOk = false;
     bool m_autostartOn = false;
     bool m_adminWarned = false;
-    unsigned long long m_lastAutoTick = 0;
+    unsigned long long m_lastAutoTick = 0;      // 距上次清理（定时维度用）
+    unsigned long long m_lastThresholdTick = 0; // 阈值维度的去抖
     unsigned long long m_tick = 0;
     HICON m_bigIcon = nullptr;
     HICON m_smallIcon = nullptr;
